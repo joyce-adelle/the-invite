@@ -383,6 +383,7 @@ describe("the QR code in the email", () => {
     approvedAt: new Date(),
     cardSentAt: null,
     cancelledAt: null,
+    createdByAdmin: false,
     checkInToken: TOKEN,
     checkedInAt: null,
     checkedInBy: null,

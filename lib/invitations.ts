@@ -19,6 +19,10 @@ import { CardDelivery, InvitationResult } from "@/types/invitation";
 // Delivery can fail without undoing the decision: an approved guest stays
 // approved and a moved guest stays moved, with the card marked FAILED so an
 // admin can resend it.
+//
+// Guests an admin added (`createdByAdmin`) are not emailed automatically: an
+// approval or a table move sends nothing and leaves their card status alone.
+// The admin downloads the card, or sends it on purpose with a resend.
 
 type SendCard = typeof sendAccessCard;
 
@@ -43,20 +47,27 @@ async function deliverAccessCard(guest: Guest, send: SendCard): Promise<Invitati
   return { guest: updated, delivery };
 }
 
+/** A decision's follow-up: emails the card, except for a guest an admin added. */
+function deliverAutomatically(guest: Guest, send: SendCard): Promise<InvitationResult> {
+  if (guest.createdByAdmin) return Promise.resolve({ guest, delivery: { status: "NOT_EMAILED" } });
+  return deliverAccessCard(guest, send);
+}
+
 /**
  * Approves a PENDING guest (table and capacity rules apply, see approveGuest),
- * then emails their card. If the approval is refused nothing is sent.
+ * then emails their card (unless an admin added them). If the approval is
+ * refused nothing is sent.
  */
 export async function approveInvitation(
   id: string,
   send: SendCard = sendAccessCard,
 ): Promise<InvitationResult> {
-  return deliverAccessCard(await approveGuest(id), send);
+  return deliverAutomatically(await approveGuest(id), send);
 }
 
 /**
  * Moves an approved guest to another table, then emails them a new card for
- * it. Returns `delivery: null` when they were already at that table, in which
+ * it (unless an admin added them). Returns `delivery: null` when they were already at that table, in which
  * case nothing changed and nothing is sent.
  */
 export async function moveInvitationTable(
@@ -66,7 +77,7 @@ export async function moveInvitationTable(
 ): Promise<{ guest: Guest; delivery: CardDelivery | null }> {
   const { guest, moved } = await updateGuestTable(id, tableNumber);
   if (!moved) return { guest, delivery: null };
-  return deliverAccessCard(guest, send);
+  return deliverAutomatically(guest, send);
 }
 
 /** Sends an approved guest their card again, including when it was sent before. */

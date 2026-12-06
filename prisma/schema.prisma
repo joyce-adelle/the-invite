@@ -94,6 +94,8 @@ model Guest {
   tableNumber      Int?        @map("table_number")
   table            Table?      @relation(fields: [tableNumber], references: [number], onDelete: Restrict)
   cardStatus       CardStatus  @default(NOT_SENT) @map("card_status")
+  /// Added by an admin ("Add a guest"). Their card is never emailed: the admin downloads it.
+  createdByAdmin   Boolean     @default(false) @map("created_by_admin")
   createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   approvedAt       DateTime?   @map("approved_at") @db.Timestamptz(3)
   cardSentAt       DateTime?   @map("card_sent_at") @db.Timestamptz(3)

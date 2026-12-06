@@ -36,6 +36,15 @@ describe("what an admin reads after a card email", () => {
     assert.match(result.message, /try again/);
   });
 
+  it("for a guest an admin added: says nothing was emailed and how to get the card to them, never claims a send", () => {
+    const result = deliveryMessage("Ada approved and seated at table 4", { status: "NOT_EMAILED" }, guest.email);
+    assert.equal(typeof result, "string");
+    assert.match(result as string, /^Ada approved and seated at table 4\. No email was sent/);
+    assert.match(result as string, /Download/);
+    assert.match(result as string, /Send access card/);
+    assert.doesNotMatch(result as string, /emailed to/);
+  });
+
   it("never claims the email went out when it didn't", () => {
     for (const result of [deliveryMessage("x", failed, guest.email), resendMessage(guest, failed).message]) {
       const text = typeof result === "string" ? result : result.message;

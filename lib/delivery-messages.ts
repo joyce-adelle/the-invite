@@ -10,6 +10,9 @@ export function deliveryMessage(
   delivery: CardDelivery,
   email: string,
 ): string | { message: string; notice: true } {
+  if (delivery.status === "NOT_EMAILED") {
+    return `${done}. No email was sent. Download their access card, or use “Send access card” to email it.`;
+  }
   if (delivery.status === "FAILED") {
     return {
       message: `${done}, but the access card could not be emailed: ${delivery.reason}. Their card is marked failed; use “Resend access card” to try again.`,

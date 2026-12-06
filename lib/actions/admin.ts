@@ -83,8 +83,8 @@ export async function createGuestAction(input: {
   if (!hostId) return { ok: false, message: UNKNOWN_HOST };
 
   return settle(async () => {
-    const guest = await createGuest({ ...parsed.data, invitedBy: hostId });
-    return `${guest.name} was added as a pending request. Approve them from the list when you're ready.`;
+    const guest = await createGuest({ ...parsed.data, invitedBy: hostId, createdByAdmin: true });
+    return `${guest.name} was added as a pending request. Approve them from the list when you're ready. Their access card isn't emailed automatically: download it or send it yourself.`;
   });
 }
 
@@ -121,7 +121,7 @@ export async function updateGuestAction(
       : "";
     if (guest.status === GuestStatus.APPROVED) {
       return {
-        message: `${guest.name}'s details were updated.${moved} The card they were sent has the old details, so use “Send access card” to email them a new one.`,
+        message: `${guest.name}'s details were updated.${moved} ${guest.createdByAdmin ? "Any card you downloaded or sent" : "The card they were sent"} has the old details, so ${guest.createdByAdmin ? "download a new one or " : ""}use “Send access card” to email them a new one.`,
         notice: true,
       };
     }

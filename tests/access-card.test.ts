@@ -483,6 +483,7 @@ describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a l
     approvedAt: new Date(),
     cardSentAt: null,
     cancelledAt: null,
+    createdByAdmin: false,
     checkInToken: "BBBBBBBBBBBBBBBBBBBBBBBB",
     checkedInAt: null,
     checkedInBy: null,

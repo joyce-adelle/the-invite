@@ -149,11 +149,15 @@ export async function createGuestRequest(input: {
 /**
  * Creates a PENDING guest on an admin's behalf. Unlike public requests, the
  * display name may repeat: a numeric suffix goes on `normalizedName` only.
+ * The admin action passes `createdByAdmin`, which keeps the card from ever
+ * being emailed (see lib/invitations.ts).
  */
 export async function createGuest(input: {
   name: string;
   email: string;
   invitedBy: string;
+  /** True for guests an admin adds: their card is downloaded, never emailed. */
+  createdByAdmin?: boolean;
 }): Promise<Guest> {
   const base = requireNormalizedName(input.name);
 
@@ -168,6 +172,7 @@ export async function createGuest(input: {
           normalizedName: await availableNormalizedName(tx, base),
           email: normalizeEmail(input.email),
           invitedBy: input.invitedBy,
+          createdByAdmin: input.createdByAdmin ?? false,
         },
       });
     }),

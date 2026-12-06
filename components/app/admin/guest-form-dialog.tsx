@@ -79,9 +79,9 @@ export function GuestFormDialog(props: Props) {
           <DialogDescription>
             {props.mode === "edit"
               ? props.guest.status === "APPROVED"
-                ? `Correct ${props.guest.name}'s details. Moving them to another host seats them at that host's first free table. Any change means the card they were sent no longer matches, so you'll need to send it again.`
+                ? `Correct ${props.guest.name}'s details. Moving them to another host seats them at that host's first free table. Any change means their card no longer matches, so you'll need to send it again${props.guest.createdByAdmin ? " or download it again" : ""}.`
                 : `Correct ${props.guest.name}'s name, email or host.`
-              : "Adds the guest as a pending request, as if they had asked for an invitation. Two guests can share a name. Approve them from the list to seat them."}
+              : "Adds the guest as a pending request, as if they had asked for an invitation. Two guests can share a name. Approve them from the list to seat them. Nothing is emailed automatically for guests you add: download their access card, or send it yourself."}
           </DialogDescription>
         </DialogHeader>
         <GuestForm {...props} />

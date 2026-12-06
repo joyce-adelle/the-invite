@@ -10,7 +10,7 @@ import type { Guest } from "@/types/guest";
 import assert from "node:assert/strict";
 import { prisma } from "@/lib/prisma";
 import { readCard } from "./pdf-helpers";
-import { sendAccessCard } from "@/lib/access-card";
+import { createGuestAccessCard, sendAccessCard } from "@/lib/access-card";
 
 // The whole delivery story, through the real flows and the real card
 // generator, with only the mail client replaced: the first send, a failed
@@ -294,6 +294,62 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
       await prisma.host.update({ where: { id: HOST_ID }, data: { name: HOST_NAME } });
 
       assert.match(mailer.calls[0].payload.text, /Guest Type: Renamed Family/);
+    });
+  });
+
+  describe("a guest an admin added", () => {
+    const adminGuest = () => {
+      counter += 1;
+      return createGuest({
+        name: `Zzdelivery Admin ${counter}`,
+        email: `admin-added${counter}@delivery-test.invalid`,
+        invitedBy: HOST_ID,
+        createdByAdmin: true,
+      });
+    };
+
+    it("is approved and seated without any email, and the card status is left alone", async () => {
+      const guest = await adminGuest();
+      const mailer = fakeEmailClient();
+
+      const result = await approveInvitation(guest.id, via(mailer));
+
+      assert.deepEqual(result.delivery, { status: "NOT_EMAILED" });
+      assert.equal(mailer.calls.length, 0, "nothing was sent");
+      const stored = await fresh(guest.id);
+      assert.equal(stored.status, "APPROVED");
+      assert.ok(stored.tableNumber, "seated");
+      assert.equal(stored.cardStatus, "NOT_SENT");
+      assert.equal(stored.cardSentAt, null);
+      assert.ok(stored.checkInToken, "still has a code for the card to carry");
+    });
+
+    it("sends nothing when they move table, but an explicit resend does send, and records it", async () => {
+      const guest = await adminGuest();
+      const mailer = fakeEmailClient();
+      await approveInvitation(guest.id, via(mailer));
+      const table = (await fresh(guest.id)).tableNumber === 9203 ? 9202 : 9203;
+
+      const moved = await moveInvitationTable(guest.id, table, via(mailer));
+
+      assert.deepEqual(moved.delivery, { status: "NOT_EMAILED" });
+      assert.equal(mailer.calls.length, 0);
+      assert.equal((await fresh(guest.id)).tableNumber, table);
+
+      const resent = await resendAccessCard(guest.id, via(mailer));
+
+      assert.deepEqual(resent.delivery, { status: "SENT" });
+      assert.equal(mailer.calls.length, 1);
+      assert.equal(mailer.calls[0].payload.to, guest.email);
+      assert.equal((await attachedCard(mailer)).table, `TABLE ${table}`);
+      assert.equal((await fresh(guest.id)).cardStatus, "SENT");
+    });
+
+    it("still gets a card from the same generator the download uses", async () => {
+      const guest = await adminGuest();
+      await approveInvitation(guest.id, via(fakeEmailClient()));
+      const { doc } = await readCard(await createGuestAccessCard(await fresh(guest.id)));
+      assert.equal(doc.getPageCount(), 2);
     });
   });
 });
