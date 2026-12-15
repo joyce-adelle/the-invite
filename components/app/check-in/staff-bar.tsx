@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { SignOutButton } from "@/components/app/admin/sign-out-button";
+import { SignOutButton } from "@/components/app/manage/sign-out-button";
 import { CheckInNav } from "@/components/app/check-in/check-in-nav";
 import { atLeast, EVENT_ROLE, type EventRole } from "@/lib/roles";
 import { routes } from "@/lib/routes";
@@ -13,17 +13,17 @@ type StaffUser = {
 
 /**
  * Who is signed in on the check-in pages, with a way out (back to the dashboard
- * for an admin, and sign out), and the door's three pages.
+ * for a manager, and sign out), and the door's three pages.
  */
 export function StaffBar({ user, role, slug }: { user: StaffUser; role: EventRole; slug: string }) {
   const name = user.displayUsername ?? user.username ?? user.name;
-  const admin = atLeast(role, EVENT_ROLE.ADMIN);
+  const manager = atLeast(role, EVENT_ROLE.MANAGER);
   return (
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
-        {admin ? (
+        {manager ? (
           <Link
-            href={routes.admin(slug)}
+            href={routes.manage(slug)}
             className="text-sm text-muted-foreground transition-colors hover:text-primary"
           >
             ← Dashboard
@@ -37,7 +37,7 @@ export function StaffBar({ user, role, slug }: { user: StaffUser; role: EventRol
             <span className="font-medium text-foreground">{name}</span>
           </Link>
         )}
-        <SignOutButton name={name} event={slug} showName={admin} />
+        <SignOutButton name={name} event={slug} showName={manager} />
       </div>
       <CheckInNav />
     </>

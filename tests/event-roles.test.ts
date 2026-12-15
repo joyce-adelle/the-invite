@@ -22,7 +22,7 @@ import {
 import { signInUsername } from "@/lib/validation/account";
 import { createTestEvent, deleteTestEvent } from "./test-event";
 
-// Two events whose staff have the same names ("owner", "admin", "door1"). What
+// Two events whose staff have the same names ("owner", "manager", "door1"). What
 // someone is in one event gives them nothing in the other: not at sign-in, not
 // in the app's own checks, not through Better Auth's admin API, and the
 // database refuses to put a staff account in any other event. Local database only.
@@ -36,8 +36,8 @@ const PLATFORM = { username: "tcr_platform", password: "platform password 1" };
 type Side = {
   event: Event;
   password: string;
-  ids: Record<"owner" | "admin" | "door1", string>;
-  headers: Record<"owner" | "admin" | "door1", Headers>;
+  ids: Record<"owner" | "manager" | "door1", string>;
+  headers: Record<"owner" | "manager" | "door1", Headers>;
 };
 let A: Side;
 let B: Side;
@@ -59,10 +59,10 @@ async function signIn(username: string, password: string) {
 
 async function makeSide(slug: string, password: string): Promise<Side> {
   const event = await createTestEvent(slug);
-  const roles = { owner: EVENT_ROLE.OWNER, admin: EVENT_ROLE.ADMIN, door1: EVENT_ROLE.CHECK_IN } as const;
+  const roles = { owner: EVENT_ROLE.OWNER, manager: EVENT_ROLE.MANAGER, door1: EVENT_ROLE.CHECK_IN } as const;
   const ids = {} as Side["ids"];
   const headers = {} as Side["headers"];
-  for (const name of ["owner", "admin", "door1"] as const) {
+  for (const name of ["owner", "manager", "door1"] as const) {
     ids[name] = await insertStaffAccount(prisma, event, { username: name, password }, roles[name]);
     const signedIn = await signIn(signInUsername(slug, name), password);
     assert.ok(signedIn, `${slug}:${name} signs in`);
@@ -100,8 +100,8 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
   });
 
   describe("signing in", () => {
-    it("lets two events each have an owner, an admin and a door1, as different accounts", async () => {
-      for (const name of ["owner", "admin", "door1"] as const) assert.notEqual(A.ids[name], B.ids[name]);
+    it("lets two events each have an owner, a manager and a door1, as different accounts", async () => {
+      for (const name of ["owner", "manager", "door1"] as const) assert.notEqual(A.ids[name], B.ids[name]);
       const rows = await prisma.user.findMany({
         where: { displayUsername: "door1", ownerEventId: { in: [A.event.id, B.event.id] } },
         select: { username: true, email: true },
@@ -134,8 +134,8 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
         [A, B],
         [B, A],
       ] as const) {
-        const expected = { owner: EVENT_ROLE.OWNER, admin: EVENT_ROLE.ADMIN, door1: EVENT_ROLE.CHECK_IN } as const;
-        for (const name of ["owner", "admin", "door1"] as const) {
+        const expected = { owner: EVENT_ROLE.OWNER, manager: EVENT_ROLE.MANAGER, door1: EVENT_ROLE.CHECK_IN } as const;
+        for (const name of ["owner", "manager", "door1"] as const) {
           const user = (await sessionOf(side.headers[name]))!.user;
           assert.equal(await roleIn(user, side.event.id), expected[name]);
           assert.equal(await roleIn(user, other.event.id), null, `${name} of ${side.event.slug} in ${other.event.slug}`);
@@ -152,10 +152,10 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
     });
 
     it("follows the membership at once: taking it away takes the access away", async () => {
-      const id = await insertStaffAccount(prisma, A.event, { username: "demoted", password: "demoted password" }, EVENT_ROLE.ADMIN);
+      const id = await insertStaffAccount(prisma, A.event, { username: "demoted", password: "demoted password" }, EVENT_ROLE.MANAGER);
       const headers = (await signIn("test-roles-a:demoted", "demoted password"))!;
       const user = (await sessionOf(headers))!.user;
-      assert.equal(await roleIn(user, A.event.id), EVENT_ROLE.ADMIN);
+      assert.equal(await roleIn(user, A.event.id), EVENT_ROLE.MANAGER);
       await prisma.eventMember.update({
         where: { eventId_userId: { eventId: A.event.id, userId: id } },
         data: { role: EVENT_ROLE.CHECK_IN },
@@ -167,8 +167,8 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
     });
   });
 
-  describe("what an event's admins can do to another event's staff", () => {
-    const people = ["owner", "admin"] as const;
+  describe("what an event's managers can do to another event's staff", () => {
+    const people = ["owner", "manager"] as const;
 
     it("makes no accounts there: their role isn't theirs in that event", async () => {
       for (const who of people) {
@@ -189,16 +189,16 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
     it("can't reach another event's account by naming it in their own event either: it isn't there", async () => {
       for (const who of people) {
         await rejectsWith("NOT_FOUND", setStaffAccountDisabled(A.headers[who], A.event, B.ids.door1, true));
-        await rejectsWith("NOT_FOUND", resetStaffAccountPassword(A.headers[who], A.event, B.ids.admin, "hijacked password"));
+        await rejectsWith("NOT_FOUND", resetStaffAccountPassword(A.headers[who], A.event, B.ids.manager, "hijacked password"));
       }
       assert.equal(await bannedOf(B.ids.door1), false);
-      assert.equal(await bannedOf(B.ids.admin), false);
-      assert.ok(await signIn("test-roles-b:admin", B.password));
+      assert.equal(await bannedOf(B.ids.manager), false);
+      assert.ok(await signIn("test-roles-b:manager", B.password));
     });
 
     it("sees only their own event's accounts", async () => {
       for (const side of [A, B]) {
-        const listed = [...(await listStaffAccounts(side.event.id, "admins")), ...(await listStaffAccounts(side.event.id, EVENT_ROLE.CHECK_IN))];
+        const listed = [...(await listStaffAccounts(side.event.id, "managers")), ...(await listStaffAccounts(side.event.id, EVENT_ROLE.CHECK_IN))];
         assert.deepEqual(listed.map((a) => a.id).sort(), Object.values(side.ids).sort());
       }
     });
@@ -214,9 +214,9 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
   });
 
   describe("Better Auth's own admin API", () => {
-    it("is refused to every event owner, admin and door account", async () => {
+    it("is refused to every event owner, manager and door account", async () => {
       for (const side of [A, B]) {
-        for (const who of ["owner", "admin", "door1"] as const) {
+        for (const who of ["owner", "manager", "door1"] as const) {
           const headers = side.headers[who];
           const other = side === A ? B : A;
           const label = `${side.event.slug}:${who}`;
@@ -248,27 +248,27 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
     it("reads an ended event but changes only a live one", async () => {
       const live = withStatus(A.event, "PUBLISHED");
       const ended = withStatus(A.event, "ARCHIVED");
-      assert.ok(await as(A.headers.owner, live, EVENT_ROLE.ADMIN, true));
-      assert.ok(await as(A.headers.owner, ended, EVENT_ROLE.ADMIN), "readable");
-      assert.equal(await as(A.headers.owner, ended, EVENT_ROLE.ADMIN, true), null, "not writable, even by its owner");
-      assert.equal(await as(platform, ended, EVENT_ROLE.ADMIN, true), null, "nor by the platform admin");
+      assert.ok(await as(A.headers.owner, live, EVENT_ROLE.MANAGER, true));
+      assert.ok(await as(A.headers.owner, ended, EVENT_ROLE.MANAGER), "readable");
+      assert.equal(await as(A.headers.owner, ended, EVENT_ROLE.MANAGER, true), null, "not writable, even by its owner");
+      assert.equal(await as(platform, ended, EVENT_ROLE.MANAGER, true), null, "nor by the platform admin");
     });
 
     it("keeps a draft to the platform super admin until organisers can publish", async () => {
       const draft = withStatus(A.event, "DRAFT");
-      assert.ok(await as(A.headers.owner, draft, EVENT_ROLE.ADMIN), "its owner can look");
-      assert.equal(await as(A.headers.owner, draft, EVENT_ROLE.ADMIN, true), null);
-      assert.ok(await as(platform, draft, EVENT_ROLE.ADMIN, true));
+      assert.ok(await as(A.headers.owner, draft, EVENT_ROLE.MANAGER), "its owner can look");
+      assert.equal(await as(A.headers.owner, draft, EVENT_ROLE.MANAGER, true), null);
+      assert.ok(await as(platform, draft, EVENT_ROLE.MANAGER, true));
     });
 
     it("asks for the role it was asked for, and for none from a signed-out visitor", async () => {
-      assert.equal(await as(A.headers.door1, A.event, EVENT_ROLE.ADMIN), null);
+      assert.equal(await as(A.headers.door1, A.event, EVENT_ROLE.MANAGER), null);
       assert.ok(await as(A.headers.door1, A.event, EVENT_ROLE.CHECK_IN));
-      assert.equal(await as(A.headers.admin, A.event, EVENT_ROLE.OWNER), null);
+      assert.equal(await as(A.headers.manager, A.event, EVENT_ROLE.OWNER), null);
       assert.equal(await as(A.headers.owner, B.event, EVENT_ROLE.CHECK_IN), null, "owner of A, stranger to B");
       assert.equal(await accessFor(null, A.event, EVENT_ROLE.CHECK_IN), null);
-      const access = (await as(A.headers.admin, A.event, EVENT_ROLE.CHECK_IN))!;
-      assert.equal(access.role, EVENT_ROLE.ADMIN);
+      const access = (await as(A.headers.manager, A.event, EVENT_ROLE.CHECK_IN))!;
+      assert.equal(access.role, EVENT_ROLE.MANAGER);
       assert.equal(access.event.id, A.event.id);
     });
   });
@@ -300,7 +300,7 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
         assert.equal(await roleIn(organiser, A.event.id), EVENT_ROLE.OWNER);
         assert.equal(await roleIn(organiser, B.event.id), EVENT_ROLE.OWNER);
         // Listed in each event, but not made there, so never changeable from there.
-        const listed = (await listStaffAccounts(A.event.id, "admins")).find((a) => a.id === organiser.id);
+        const listed = (await listStaffAccounts(A.event.id, "managers")).find((a) => a.id === organiser.id);
         assert.equal(listed?.managed, false);
         await rejectsWith("NOT_FOUND", setStaffAccountDisabled(A.headers.owner, A.event, organiser.id, true));
       } finally {
@@ -368,10 +368,10 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
         await assert.rejects(count({ recordedBy: A.ids.door1 }), /belongs to the event/);
         const entry = await count({});
         await assert.rejects(
-          prisma.physicalArrival.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneBy: A.ids.admin } }),
+          prisma.physicalArrival.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneBy: A.ids.manager } }),
           /belongs to the event/,
         );
-        await prisma.physicalArrival.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneBy: B.ids.admin } });
+        await prisma.physicalArrival.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneBy: B.ids.manager } });
       });
 
       it("keeps a staff account's name and event together, and an event's address fixed", async () => {

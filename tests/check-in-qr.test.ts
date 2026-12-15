@@ -158,13 +158,14 @@ describe("the address in the QR code", () => {
     }
   });
 
-  it("is the only thing sign-in will return an admin to (no open redirect)", () => {
+  it("is the only thing sign-in will return someone to (no open redirect)", () => {
     assert.equal(safeReturnPath(`/check-in/${TOKEN}`), `/check-in/${TOKEN}`);
     for (const bad of [
       undefined,
       null,
       "",
       "/admin",
+      "/manage",
       "//evil.example",
       "https://evil.example/check-in/" + TOKEN,
       `/check-in/${TOKEN}/../../admin`,
@@ -385,7 +386,7 @@ describe("the QR code in the email", () => {
     approvedAt: new Date(),
     cardSentAt: null,
     cancelledAt: null,
-    createdByAdmin: false,
+    createdByManager: false,
     checkInToken: TOKEN,
     checkedInAt: null,
     checkedInBy: null,

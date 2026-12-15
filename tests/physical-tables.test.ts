@@ -124,7 +124,7 @@ describe("physical-card tables", { skip: !isLocal && "DATABASE_URL is not a loca
   });
 
   describe("public requests", () => {
-    it("are still taken by a host whose tables are all physical: an admin decides at approval", async () => {
+    it("are still taken by a host whose tables are all physical: a manager decides at approval", async () => {
       assert.equal(await hostHasCapacity(EVENT, ONLY), true);
       assert.equal(acceptsRequests(await getHostOccupancy(EVENT, ONLY)), true);
       const guest = await createGuestRequest(EVENT, { name: "Zzphys Public Ann", email: "ann@phys-test.invalid", invitedBy: ONLY });

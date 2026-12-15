@@ -39,8 +39,8 @@ function problemText(result: { outcome: string } & Record<string, unknown>): Not
       return {
         tone: "error",
         text: result.actualHostName
-          ? `Table ${result.tableNumber} belongs to ${result.actualHostName}, not ${result.hostName}. Check the card, and ask an administrator if it looks wrong.`
-          : `Table ${result.tableNumber} isn't given to any host. Check the card with an administrator.`,
+          ? `Table ${result.tableNumber} belongs to ${result.actualHostName}, not ${result.hostName}. Check the card, and ask an event manager if it looks wrong.`
+          : `Table ${result.tableNumber} isn't given to any host. Check the card with an event manager.`,
       };
     case "digital":
       return {

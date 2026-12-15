@@ -65,7 +65,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * might pass (see `isRetryable`) are retried a couple of times. Every attempt
  * carries the same idempotency key, so a retry can never deliver the email
  * twice. The key is new for each call, so deliberately sending the same
- * message again (an admin resending a card) still goes out.
+ * message again (a manager resending a card) still goes out.
  *
  * `idempotencyKey` should look like "<event-type>/<entity-id>"; a unique part
  * is added to it here.

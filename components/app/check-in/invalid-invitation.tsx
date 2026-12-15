@@ -5,7 +5,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
-/** A code that doesn't belong to any invitation. Only an admin is pointed at the dashboard. */
+/** A code that doesn't belong to any invitation. Only a manager is pointed at the dashboard. */
 export function InvalidInvitation({ canManage, slug }: { canManage: boolean; slug: string }) {
   return (
     <div className="rounded-2xl border border-destructive/30 bg-card/90 p-6 shadow-md backdrop-blur-sm sm:p-8">
@@ -17,10 +17,10 @@ export function InvalidInvitation({ canManage, slug }: { canManage: boolean; slu
         <div aria-hidden className="mt-4 h-px w-12 bg-gold" />
         <p className="mt-5 max-w-sm text-pretty text-muted-foreground">
           This code doesn&apos;t match any invitation. Try scanning it again
-          {canManage ? ", or look the guest up in the admin dashboard." : ", or ask an event administrator."}
+          {canManage ? ", or look the guest up in the dashboard." : ", or ask an event manager."}
         </p>
         {canManage && (
-          <Link href={routes.admin(slug)} className={cn(buttonVariants({ variant: "outline" }), "mt-8")}>
+          <Link href={routes.manage(slug)} className={cn(buttonVariants({ variant: "outline" }), "mt-8")}>
             Open the dashboard
           </Link>
         )}

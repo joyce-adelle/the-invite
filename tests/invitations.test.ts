@@ -161,14 +161,14 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       const result = await approveInvitation(EVENT, guest.id, failing);
 
       assert.equal(result.delivery.status, "FAILED");
-      assert.match(result.delivery.status === "FAILED" ? result.delivery.reason : "", /mail server unreachable/, "the admin is told why");
+      assert.match(result.delivery.status === "FAILED" ? result.delivery.reason : "", /mail server unreachable/, "the manager is told why");
       const stored = await fresh(guest.id);
       assert.equal(stored.status, "APPROVED");
       assert.equal(stored.tableNumber, 9001);
       assert.equal(stored.cardStatus, "FAILED");
       assert.equal(stored.cardSentAt, null);
 
-      // ...and an admin can retry from the failed state.
+      // ...and a manager can retry from the failed state.
       const retry = await resendAccessCard(EVENT, guest.id, ok);
       assert.equal(retry.guest.cardStatus, "SENT");
       assert.ok(retry.guest.cardSentAt);

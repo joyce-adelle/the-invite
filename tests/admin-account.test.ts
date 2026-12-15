@@ -265,7 +265,7 @@ describe("where an admin comes from", () => {
   it("is only the database: no allow-list or shared password is left", () => {
     for (const file of [
       "lib/auth.ts",
-      "lib/admin-session.ts",
+      "lib/session.ts",
       "lib/utils.ts",
       ".env.example",
     ]) {
@@ -287,7 +287,7 @@ describe("where an admin comes from", () => {
   });
 
   it("keeps the gate in the page, action and route code, which check the session in the database", () => {
-    assert.match(read("lib/admin-session.ts"), /auth\.api\.getSession\(\{ headers: await headers\(\) \}\)/);
+    assert.match(read("lib/session.ts"), /auth\.api\.getSession\(\{ headers: await headers\(\) \}\)/);
   });
 
   it("exposes over HTTP only username sign-in and sign-out: no sign-up, email sign-in or password reset", () => {

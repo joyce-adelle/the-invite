@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
 
-import { requireEventWrite } from "@/lib/admin-session";
+import { requireEventWrite } from "@/lib/session";
 import type { Event } from "@/lib/generated/prisma/client";
 import { EVENT_ROLE, type CreatableRole, type EventRole } from "@/lib/roles";
 import { routes } from "@/lib/routes";
@@ -18,7 +18,7 @@ import { parseNewAccount, parsePassword, type AccountFieldErrors } from "@/lib/v
 
 // Staff account management, for one event. Server actions are public POST
 // endpoints, so each one takes the event's address, checks for a signed-in,
-// active admin (or owner) of THAT event that can still be changed, and
+// active manager (or owner) of THAT event that can still be changed, and
 // validates its input, before anything else. A check-in account calling these
 // is redirected, and lib/staff-accounts.ts checks the caller's role in the event again.
 
@@ -30,7 +30,7 @@ const idSchema = z.string().min(1).max(64);
 const NOT_FOUND = "That account could not be found.";
 const GENERIC_ERROR = "Something went wrong on our side. Please try again.";
 
-const ROLE_NAME: Record<CreatableRole, string> = { [EVENT_ROLE.ADMIN]: "Admin", [EVENT_ROLE.CHECK_IN]: "Check-in account" };
+const ROLE_NAME: Record<CreatableRole, string> = { [EVENT_ROLE.MANAGER]: "Manager", [EVENT_ROLE.CHECK_IN]: "Check-in account" };
 
 /** The event the caller may change as this role, or the reason they can't (shown as a failed result). */
 async function gate(
@@ -44,7 +44,7 @@ async function gate(
 }
 
 async function settle(event: Event, operation: () => Promise<string>): Promise<StaffAccountActionResult> {
-  const page = routes.adminAccounts(event.slug);
+  const page = routes.manageAccounts(event.slug);
   try {
     const message = await operation();
     revalidatePath(page);
@@ -83,31 +83,31 @@ export async function createCheckInUserAction(
   slug: string,
   input: { username: string; password: string },
 ): Promise<StaffAccountActionResult> {
-  const checked = await gate(slug, EVENT_ROLE.ADMIN);
+  const checked = await gate(slug, EVENT_ROLE.MANAGER);
   if ("refused" in checked) return checked.refused;
   return create(checked.event, EVENT_ROLE.CHECK_IN, input);
 }
 
-/** Makes another admin. Only an owner can (checked again in lib/staff-accounts.ts). */
-export async function createAdminUserAction(
+/** Makes another manager. Only an owner can (checked again in lib/staff-accounts.ts). */
+export async function createManagerUserAction(
   slug: string,
   input: { username: string; password: string },
 ): Promise<StaffAccountActionResult> {
   const checked = await gate(slug, EVENT_ROLE.OWNER);
   if ("refused" in checked) return checked.refused;
-  return create(checked.event, EVENT_ROLE.ADMIN, input);
+  return create(checked.event, EVENT_ROLE.MANAGER, input);
 }
 
 /**
- * Disables or re-enables a staff account: a check-in account for any admin, an
- * admin only for an owner, an owner or your own account never.
+ * Disables or re-enables a staff account: a check-in account for any manager, an
+ * manager only for an owner, an owner or your own account never.
  */
 export async function setStaffAccountDisabledAction(
   slug: string,
   id: string,
   disabled: boolean,
 ): Promise<StaffAccountActionResult> {
-  const checked = await gate(slug, EVENT_ROLE.ADMIN);
+  const checked = await gate(slug, EVENT_ROLE.MANAGER);
   if ("refused" in checked) return checked.refused;
   const { event } = checked;
 
@@ -127,7 +127,7 @@ export async function resetStaffAccountPasswordAction(
   id: string,
   password: string,
 ): Promise<StaffAccountActionResult> {
-  const checked = await gate(slug, EVENT_ROLE.ADMIN);
+  const checked = await gate(slug, EVENT_ROLE.MANAGER);
   if ("refused" in checked) return checked.refused;
   const { event } = checked;
 

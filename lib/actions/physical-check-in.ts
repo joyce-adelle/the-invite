@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { getEventAccess } from "@/lib/admin-session";
+import { getEventAccess } from "@/lib/session";
 import {
   lookupPhysicalTable,
   recordPhysicalArrivals,

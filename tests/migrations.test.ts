@@ -148,13 +148,22 @@ describe("migrating to many events", { skip: !isLocal && "DATABASE_URL is not a 
       );
       assert.deepEqual(rows, [
         { id: "u-admin", username: "iya-opeke-80:admin", display_username: "admin", role: "user", banned: false, owner_event_id: FIRST_EVENT, member_role: "OWNER" },
-        { id: "u-boss", username: "iya-opeke-80:boss", display_username: "boss", role: "user", banned: false, owner_event_id: FIRST_EVENT, member_role: "ADMIN" },
+        { id: "u-boss", username: "iya-opeke-80:boss", display_username: "boss", role: "user", banned: false, owner_event_id: FIRST_EVENT, member_role: "MANAGER" },
         { id: "u-door", username: "iya-opeke-80:door1", display_username: "door1", role: "user", banned: false, owner_event_id: FIRST_EVENT, member_role: "CHECK_IN" },
         { id: "u-nodisplay", username: "iya-opeke-80:nodisplay", display_username: "nodisplay", role: "user", banned: false, owner_event_id: FIRST_EVENT, member_role: "CHECK_IN" },
         { id: "u-off", username: "iya-opeke-80:off", display_username: "off", role: "user", banned: true, owner_event_id: FIRST_EVENT, member_role: "CHECK_IN" },
       ]);
       assert.equal((await db.query(`SELECT count(*)::int AS n FROM sessions WHERE user_id = 'u-door'`)).rows[0].n, 1, "still signed in");
       assert.equal((await db.query(`SELECT count(*)::int AS n FROM accounts WHERE user_id = 'u-door'`)).rows[0].n, 1, "same password");
+    });
+
+    it("names the event role MANAGER and the guest flag created_by_manager, keeping every value", async () => {
+      const { rows: roles } = await db.query(`SELECT unnest(enum_range(NULL::"EventRole"))::text AS role`);
+      assert.deepEqual(roles.map((r) => r.role), ["OWNER", "MANAGER", "CHECK_IN"], "no ADMIN event role is left");
+      const { rows: columns } = await db.query(
+        `SELECT column_name FROM information_schema.columns WHERE table_name = 'guests' AND column_name LIKE 'created_by_%' ORDER BY 1`,
+      );
+      assert.deepEqual(columns, [{ column_name: "created_by_manager" }]);
     });
 
     it("gives staff placeholder emails that carry the event, so two events can each have a door1", async () => {

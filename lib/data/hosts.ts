@@ -5,7 +5,7 @@ import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { HostWithTables, PublicHost } from "@/types/hosts";
 
 // Reading hosts and their tables, always within one event. Hosts are managed
-// by admins on /admin/hosts (lib/data/host-admin.ts).
+// by managers on /manage/hosts (lib/data/host-management.ts).
 
 type Client = PrismaClient | Prisma.TransactionClient;
 

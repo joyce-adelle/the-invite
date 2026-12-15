@@ -490,7 +490,7 @@ describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a l
     approvedAt: new Date(),
     cardSentAt: null,
     cancelledAt: null,
-    createdByAdmin: false,
+    createdByManager: false,
     checkInToken: "BBBBBBBBBBBBBBBBBBBBBBBB",
     checkedInAt: null,
     checkedInBy: null,
@@ -578,7 +578,7 @@ describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a l
       const { client, calls } = fakeEmailClient();
       const ada = guest({ tableNumber: 5 });
       await sendAccessCard(ada, { client }); // approval
-      await sendAccessCard(ada, { client }); // admin resend
+      await sendAccessCard(ada, { client }); // manager resend
       await sendAccessCard({ ...ada, cardStatus: "FAILED", cardSentAt: new Date() }, { client }); // after a failed send
 
       const [first, ...others] = calls.map((c) => c.payload);

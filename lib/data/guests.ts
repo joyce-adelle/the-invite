@@ -13,7 +13,7 @@ import {
   type PrismaClient,
 } from "@/lib/generated/prisma/client";
 import { acceptsRequests, attendanceOf, hostOccupancy, nextAvailableTable, normalizeEmail, normalizeName } from "../utils";
-import type { AdminGuest } from "@/types/guest";
+import type { ListedGuest } from "@/types/guest";
 import { HostOccupancy, HostWithTables } from "@/types/hosts";
 import { Attendance } from "@/types/check-in";
 
@@ -46,8 +46,8 @@ export function getGuests(
   return prisma.guest.findMany({ where: { ...filter, eventId }, orderBy: { createdAt: "desc" } });
 }
 
-export type AdminGuestPage = {
-  guests: AdminGuest[];
+export type ListedGuestPage = {
+  guests: ListedGuest[];
   total: number;
   /** The page actually returned: the requested one, pulled back into range. */
   page: number;
@@ -55,12 +55,12 @@ export type AdminGuestPage = {
   totalPages: number;
 };
 
-/** Admin lists: one page of guests with their host's name. The review queue is oldest first. */
-export async function getAdminGuests(
+/** Lists for managers: one page of guests with their host's name. The review queue is oldest first. */
+export async function getListedGuests(
   eventId: string,
   filter: { status?: GuestStatus; invitedBy?: string; checkedIn?: boolean },
   { page, pageSize }: { page: number; pageSize: number },
-): Promise<AdminGuestPage> {
+): Promise<ListedGuestPage> {
   const { checkedIn, ...match } = filter;
   const where: Prisma.GuestWhereInput = {
     ...match,
@@ -158,9 +158,9 @@ export async function createGuestRequest(
 }
 
 /**
- * Creates a PENDING guest on an admin's behalf. Unlike public requests, the
+ * Creates a PENDING guest on a manager's behalf. Unlike public requests, the
  * display name may repeat: a numeric suffix goes on `normalizedName` only.
- * The admin action passes `createdByAdmin`, which keeps the card from ever
+ * The manager action passes `createdByManager`, which keeps the card from ever
  * being emailed (see lib/invitations.ts).
  */
 export async function createGuest(
@@ -169,8 +169,8 @@ export async function createGuest(
     name: string;
     email: string;
     invitedBy: string;
-    /** True for guests an admin adds: their card is downloaded, never emailed. */
-    createdByAdmin?: boolean;
+    /** True for guests a manager adds: their card is downloaded, never emailed. */
+    createdByManager?: boolean;
   },
 ): Promise<Guest> {
   const base = requireNormalizedName(input.name);
@@ -187,7 +187,7 @@ export async function createGuest(
           normalizedName: await availableNormalizedName(tx, eventId, base),
           email: normalizeEmail(input.email),
           invitedBy: input.invitedBy,
-          createdByAdmin: input.createdByAdmin ?? false,
+          createdByManager: input.createdByManager ?? false,
         },
       });
     }),
@@ -196,7 +196,7 @@ export async function createGuest(
 
 /**
  * Corrects a guest's name, email and host, in any status. The name may match
- * another guest's (admins can create duplicates), so `normalizedName` is
+ * another guest's (managers can create duplicates), so `normalizedName` is
  * suffixed when needed, as in `createGuest`. `changed` says what actually
  * differed: nothing is written when nothing did. `invitedBy` is optional;
  * leave it out to keep the host.
@@ -211,7 +211,7 @@ export async function createGuest(
  *
  * An approved guest holds a card with the old name, address, host or table,
  * so a change to any of them puts their card back to NOT_SENT until a new one
- * is delivered (an admin sends it; see lib/invitations.ts).
+ * is delivered (a manager sends it; see lib/invitations.ts).
  */
 export async function updateGuestDetails(
   eventId: string,
@@ -280,7 +280,7 @@ export async function updateGuestDetails(
   );
 }
 
-// --- Admin decisions ---
+// --- Manager decisions ---
 
 /**
  * Approves a PENDING, REJECTED or CANCELLED guest and seats them at the host's
@@ -290,7 +290,7 @@ export async function updateGuestDetails(
  * succeed twice.
  *
  * When there is no room the error says what to do (free a place or a seat),
- * and the admin can approve again afterwards. Approving a cancelled guest
+ * and the manager can approve again afterwards. Approving a cancelled guest
  * again clears `cancelledAt`: the invitation is live once more.
  *
  * The card is left NOT_SENT: it only becomes SENT once the email really goes
@@ -515,7 +515,7 @@ export async function setTableCardType(
 }
 
 /**
- * Why a guest can't be seated with a host, and what the admin can do about it:
+ * Why a guest can't be seated with a host, and what the manager can do about it:
  * a host with only physical tables needs another host or a digital table; a
  * host whose digital seats are taken needs one freed, or a physical table made
  * digital.

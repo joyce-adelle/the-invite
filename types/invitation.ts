@@ -14,14 +14,14 @@ export type InvitationRequestState =
     };
 
 /**
- * `reason` is why a send failed, for the admin to read; it never contains a secret.
- * NOT_EMAILED: nothing is sent and the admin downloads the card instead, because the
- * guest was added by an admin (ADMIN_ADDED) or the event doesn't email cards (EMAIL_OFF).
+ * `reason` is why a send failed, for the manager to read; it never contains a secret.
+ * NOT_EMAILED: nothing is sent and the manager downloads the card instead, because the
+ * guest was added by a manager (MANAGER_ADDED) or the event doesn't email cards (EMAIL_OFF).
  */
 export type CardDelivery =
     | { status: "SENT" }
     | { status: "FAILED"; reason: string }
-    | { status: "NOT_EMAILED"; reason: "ADMIN_ADDED" | "EMAIL_OFF" };
+    | { status: "NOT_EMAILED"; reason: "MANAGER_ADDED" | "EMAIL_OFF" };
 
 export type InvitationResult = {
     /** The guest as they are now, including the card status after delivery. */

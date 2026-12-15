@@ -2,7 +2,7 @@ import { EventProvider } from "@/components/app/event-context";
 import { EventStatusNotice } from "@/components/app/event-status-notice";
 import { eventAllowsWrites } from "@/lib/event-access";
 import { toClientEvent } from "@/lib/client-event";
-import { requireEventRole } from "@/lib/admin-session";
+import { requireEventRole } from "@/lib/session";
 import { EVENT_ROLE } from "@/lib/roles";
 
 /**

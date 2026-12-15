@@ -12,12 +12,12 @@ import {
   cancelGuest,
   createGuest,
   createGuestRequest,
-  getAdminGuests,
+  getListedGuests,
   getDashboardCounts,
   getGuest,
   updateGuestDetails,
 } from "@/lib/data/guests";
-import { assignTable, deleteHost, renameHost } from "@/lib/data/host-admin";
+import { assignTable, deleteHost, renameHost } from "@/lib/data/host-management";
 import { getHostName, getPublicHost, getPublicHosts } from "@/lib/data/hosts";
 import { recordPhysicalArrivals, undoPhysicalArrival } from "@/lib/data/physical-check-in";
 import { createSupportRequest, getSupportRequests, resolveSupportRequest } from "@/lib/data/support";
@@ -178,7 +178,7 @@ describe("keeping events apart", { skip: !isLocal && "DATABASE_URL is not a loca
     });
 
     it("lists and counts each event's guests only", async () => {
-      const page = await getAdminGuests(A.event, {}, { page: 1, pageSize: 50 });
+      const page = await getListedGuests(A.event, {}, { page: 1, pageSize: 50 });
       assert.deepEqual(page.guests.map((g) => g.id), [A.guest.id]);
       const counts = await getDashboardCounts(A.event);
       assert.equal(counts.total, 1);

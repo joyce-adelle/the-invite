@@ -8,7 +8,7 @@ export const EVENT_SLUG_MAX = 60;
 
 /**
  * Addresses no event can have, because they are (or sit beside) real paths:
- * /admin/login and the admin pages that used to live directly under /admin, and
+ * /login and the admin pages that used to live directly under /admin, and
  * the first segments of the app's own routes. Also enforced by the database
  * (events_slug_not_reserved).
  */

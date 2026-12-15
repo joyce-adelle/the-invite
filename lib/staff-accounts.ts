@@ -14,21 +14,21 @@ import { parseNewAccount, parsePassword, staffUsername, type NewAccountInput } f
 // users (a user row plus a credential account holding the password's hash),
 // made by this module itself rather than through Better Auth's admin API, which
 // is for the platform super admin alone: it knows nothing about events, so
-// letting an event's admin use it could reach another event's accounts.
+// letting an event's manager use it could reach another event's accounts.
 //
 // A staff account belongs to one event (`users.ownerEventId`), is stored as
 // "<event slug>:<name>" so two events can each have a "door1", and has one role
 // in it (`event_members`):
 //   - an owner (or a platform super admin) can create, disable, re-enable or
-//     reset the event's admins and check-in accounts;
-//   - an admin can do the same to check-in accounts only;
+//     reset the event's managers and check-in accounts;
+//   - a manager can do the same to check-in accounts only;
 //   - nobody can change an owner or their own account here (an owner is made by
 //     a platform super admin).
 // Every function takes the request's headers and the event, and works out from
 // the verified session what the caller may do in that event before anything
 // else. An account of another event is "not found", whoever asks.
 
-/** What an admin sees of a staff account. Never a password or its hash. */
+/** What a manager sees of a staff account. Never a password or its hash. */
 export type StaffAccount = {
   id: string;
   /** What people see: the name without its event. */
@@ -54,7 +54,7 @@ export class StaffAccountError extends Error {
 }
 
 const NOT_FOUND = "That account could not be found.";
-const NOT_AN_ADMIN = "Only an admin can manage staff accounts.";
+const NOT_A_MANAGER = "Only a manager can manage staff accounts.";
 
 const select = {
   id: true,
@@ -83,18 +83,18 @@ function toStaffAccount({ role, user }: Row, eventId: string): StaffAccount {
 const member = { role: true, user: { select } } satisfies Prisma.EventMemberSelect;
 
 /**
- * The event's owners and admins (owners first, then the rest oldest first), or
+ * The event's owners and managers (owners first, then the rest oldest first), or
  * its check-in accounts (active first, then by username).
  */
-export async function listStaffAccounts(eventId: string, group: "admins" | typeof EVENT_ROLE.CHECK_IN): Promise<StaffAccount[]> {
+export async function listStaffAccounts(eventId: string, group: "managers" | typeof EVENT_ROLE.CHECK_IN): Promise<StaffAccount[]> {
   const rows = await prisma.eventMember.findMany({
-    where: { eventId, role: { in: group === "admins" ? [EVENT_ROLE.OWNER, EVENT_ROLE.ADMIN] : [EVENT_ROLE.CHECK_IN] } },
+    where: { eventId, role: { in: group === "managers" ? [EVENT_ROLE.OWNER, EVENT_ROLE.MANAGER] : [EVENT_ROLE.CHECK_IN] } },
     select: member,
   });
   const accounts = rows.map((row) => toStaffAccount(row, eventId));
   const byName = (a: StaffAccount, b: StaffAccount) => a.username.localeCompare(b.username);
   return accounts.sort(
-    group === "admins"
+    group === "managers"
       ? (a, b) =>
           Number(b.role === EVENT_ROLE.OWNER) - Number(a.role === EVENT_ROLE.OWNER) ||
           a.createdAt.getTime() - b.createdAt.getTime() ||
@@ -110,14 +110,14 @@ async function findAccount(eventId: string, userId: string): Promise<StaffAccoun
 }
 
 /**
- * The account an admin wants to change, once it's clear they may: they are an
- * admin of this event, the account was made in this event, it isn't an owner,
- * it isn't their own, and if it's an admin, they are an owner. The acting admin
+ * The account a manager wants to change, once it's clear they may: they are an
+ * manager of this event, the account was made in this event, it isn't an owner,
+ * it isn't their own, and if it's a manager, they are an owner. The acting manager
  * comes from the request's verified session, not from anything the browser says.
  */
 async function findManageable(headers: Headers, event: Event, id: string) {
-  const access = await accessFromHeaders(headers, event, EVENT_ROLE.ADMIN);
-  if (!access) throw new StaffAccountError("FORBIDDEN", NOT_AN_ADMIN);
+  const access = await accessFromHeaders(headers, event, EVENT_ROLE.MANAGER);
+  if (!access) throw new StaffAccountError("FORBIDDEN", NOT_A_MANAGER);
 
   const row = await prisma.eventMember.findFirst({
     where: { eventId: event.id, userId: id, user: { ownerEventId: event.id } },
@@ -132,8 +132,8 @@ async function findManageable(headers: Headers, event: Event, id: string) {
   if (account.id === access.user.id) {
     throw new StaffAccountError("PROTECTED", "You can't change your own account here.");
   }
-  if (account.role === EVENT_ROLE.ADMIN && access.role !== EVENT_ROLE.OWNER) {
-    throw new StaffAccountError("FORBIDDEN", "Only an owner can change admin accounts.");
+  if (account.role === EVENT_ROLE.MANAGER && access.role !== EVENT_ROLE.OWNER) {
+    throw new StaffAccountError("FORBIDDEN", "Only an owner can change manager accounts.");
   }
   return account;
 }
@@ -195,10 +195,10 @@ export async function createStaffAccount(
   input: NewAccountInput,
   role: CreatableRole,
 ): Promise<StaffAccount> {
-  const access = await accessFromHeaders(headers, event, EVENT_ROLE.ADMIN);
-  if (!access) throw new StaffAccountError("FORBIDDEN", NOT_AN_ADMIN);
-  if (role === EVENT_ROLE.ADMIN && access.role !== EVENT_ROLE.OWNER) {
-    throw new StaffAccountError("FORBIDDEN", "Only an owner can add admins.");
+  const access = await accessFromHeaders(headers, event, EVENT_ROLE.MANAGER);
+  if (!access) throw new StaffAccountError("FORBIDDEN", NOT_A_MANAGER);
+  if (role === EVENT_ROLE.MANAGER && access.role !== EVENT_ROLE.OWNER) {
+    throw new StaffAccountError("FORBIDDEN", "Only an owner can add managers.");
   }
   // Checked here as well as in the server action: this is the check that counts.
   const parsed = parseNewAccount(input);
@@ -227,7 +227,7 @@ export async function setStaffAccountDisabled(
   await prisma.$transaction([
     prisma.user.updateMany({
       where: { id, ownerEventId: event.id },
-      data: { banned: disabled, banReason: disabled ? "Disabled by an admin" : null, banExpires: null },
+      data: { banned: disabled, banReason: disabled ? "Disabled by a manager" : null, banExpires: null },
     }),
     ...(disabled ? [prisma.session.deleteMany({ where: { userId: id } })] : []),
   ]);

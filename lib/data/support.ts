@@ -23,7 +23,7 @@ export function createSupportRequest(eventId: string, input: SupportRequestInput
   });
 }
 
-/** Newest first. `limit` guards the admin page against a flood of requests. */
+/** Newest first. `limit` guards the manage page against a flood of requests. */
 export function getSupportRequests(
   eventId: string,
   filter: { status?: SupportRequestStatus } = {},
@@ -50,7 +50,7 @@ export async function getSupportCounts(eventId: string): Promise<Record<SupportR
   return counts;
 }
 
-/** What the admin notification bell shows: the open total and the latest few. */
+/** What the notification bell shows: the open total and the latest few. */
 export async function getSupportNotifications(
   eventId: string,
   latest = 5,

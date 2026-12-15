@@ -7,7 +7,7 @@ import { useEvent } from "@/components/app/event-context";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
-/** The door's three jobs, for staff and admins alike. */
+/** The door's three jobs, for staff and managers alike. */
 export function CheckInNav() {
   const { slug } = useEvent();
   const pathname = usePathname();

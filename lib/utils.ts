@@ -61,7 +61,7 @@ export function hostOccupancy(
 /**
  * Whether a host takes new requests from the public site. That's measured
  * against everyone the host may bring, physical cards included, so a host with
- * only physical tables still takes requests: an admin decides at approval
+ * only physical tables still takes requests: a manager decides at approval
  * (moving the guest to another host, or making a table digital).
  */
 export function acceptsRequests(occupancy: Pick<HostOccupancy, "capacity" | "approved">): boolean {

@@ -245,7 +245,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
       await approveInvitation(EVENT, guest.id, via(mailer));
       assert.equal((await attachedCard(mailer)).table, "TABLE 9201");
 
-      // The admin changes the table, and no email goes with it.
+      // The manager changes the table, and no email goes with it.
       await updateGuestTable(EVENT, guest.id, 9203);
       assert.equal((await fresh(guest.id)).cardStatus, "NOT_SENT", "the old card is flagged as outdated");
 
@@ -299,24 +299,24 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     });
   });
 
-  describe("a guest an admin added", () => {
-    const adminGuest = () => {
+  describe("a guest a manager added", () => {
+    const managerGuest = () => {
       counter += 1;
       return createGuest(EVENT, {
-        name: `Zzdelivery Admin ${counter}`,
-        email: `admin-added${counter}@delivery-test.invalid`,
+        name: `Zzdelivery Manager ${counter}`,
+        email: `manager-added${counter}@delivery-test.invalid`,
         invitedBy: HOST_ID,
-        createdByAdmin: true,
+        createdByManager: true,
       });
     };
 
     it("is approved and seated without any email, and the card status is left alone", async () => {
-      const guest = await adminGuest();
+      const guest = await managerGuest();
       const mailer = fakeEmailClient();
 
       const result = await approveInvitation(EVENT, guest.id, via(mailer));
 
-      assert.deepEqual(result.delivery, { status: "NOT_EMAILED", reason: "ADMIN_ADDED" });
+      assert.deepEqual(result.delivery, { status: "NOT_EMAILED", reason: "MANAGER_ADDED" });
       assert.equal(mailer.calls.length, 0, "nothing was sent");
       const stored = await fresh(guest.id);
       assert.equal(stored.status, "APPROVED");
@@ -327,14 +327,14 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     });
 
     it("sends nothing when they move table, but an explicit resend does send, and records it", async () => {
-      const guest = await adminGuest();
+      const guest = await managerGuest();
       const mailer = fakeEmailClient();
       await approveInvitation(EVENT, guest.id, via(mailer));
       const table = (await fresh(guest.id)).tableNumber === 9203 ? 9202 : 9203;
 
       const moved = await moveInvitationTable(EVENT, guest.id, table, via(mailer));
 
-      assert.deepEqual(moved.delivery, { status: "NOT_EMAILED", reason: "ADMIN_ADDED" });
+      assert.deepEqual(moved.delivery, { status: "NOT_EMAILED", reason: "MANAGER_ADDED" });
       assert.equal(mailer.calls.length, 0);
       assert.equal((await fresh(guest.id)).tableNumber, table);
 
@@ -348,7 +348,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     });
 
     it("still gets a card from the same generator the download uses", async () => {
-      const guest = await adminGuest();
+      const guest = await managerGuest();
       await approveInvitation(EVENT, guest.id, via(fakeEmailClient()));
       const { doc } = await readCard(await createGuestAccessCard(await fresh(guest.id)));
       assert.equal(doc.getPageCount(), 2);

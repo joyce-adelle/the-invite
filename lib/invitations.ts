@@ -19,14 +19,14 @@ import { CardDelivery, InvitationResult } from "@/types/invitation";
 //
 // Delivery can fail without undoing the decision: an approved guest stays
 // approved and a moved guest stays moved, with the card marked FAILED so an
-// admin can resend it.
+// manager can resend it.
 //
-// Guests an admin added (`createdByAdmin`) are not emailed automatically: an
+// Guests a manager added (`createdByManager`) are not emailed automatically: an
 // approval or a table move sends nothing and leaves their card status alone.
-// The admin downloads the card, or sends it on purpose with a resend.
+// The manager downloads the card, or sends it on purpose with a resend.
 //
 // An event that doesn't email cards (`Event.emailEnabled` off) sends nothing
-// at all, automatically or on purpose: its admins download every card and share
+// at all, automatically or on purpose: its managers download every card and share
 // it however they like, and a resend is refused with the reason.
 
 type SendCard = typeof sendAccessCard;
@@ -54,12 +54,12 @@ async function deliverAccessCard(guest: Guest, send: SendCard): Promise<Invitati
 }
 
 /**
- * A decision's follow-up: emails the card, except for a guest an admin added,
+ * A decision's follow-up: emails the card, except for a guest a manager added,
  * and for any guest of an event that doesn't email cards.
  */
 async function deliverAutomatically(guest: Guest, send: SendCard): Promise<InvitationResult> {
   if (!(await emailEnabled(guest.eventId))) return { guest, delivery: { status: "NOT_EMAILED", reason: "EMAIL_OFF" } };
-  if (guest.createdByAdmin) return { guest, delivery: { status: "NOT_EMAILED", reason: "ADMIN_ADDED" } };
+  if (guest.createdByManager) return { guest, delivery: { status: "NOT_EMAILED", reason: "MANAGER_ADDED" } };
   return deliverAccessCard(guest, send);
 }
 
@@ -70,7 +70,7 @@ async function emailEnabled(eventId: string): Promise<boolean> {
 
 /**
  * Approves a PENDING guest (table and capacity rules apply, see approveGuest),
- * then emails their card (unless an admin added them). If the approval is
+ * then emails their card (unless a manager added them). If the approval is
  * refused nothing is sent.
  */
 export async function approveInvitation(
@@ -83,7 +83,7 @@ export async function approveInvitation(
 
 /**
  * Moves an approved guest to another table, then emails them a new card for
- * it (unless an admin added them). Returns `delivery: null` when they were already at that table, in which
+ * it (unless a manager added them). Returns `delivery: null` when they were already at that table, in which
  * case nothing changed and nothing is sent.
  */
 export async function moveInvitationTable(

@@ -6,7 +6,7 @@ import { deliveryMessage, resendMessage } from "@/lib/delivery-messages";
 const guest = { name: "Ada Lovelace", email: "ada@example.com" };
 const failed = { status: "FAILED", reason: "The domain is not verified (invalid_from_address)" } as const;
 
-describe("what an admin reads after a card email", () => {
+describe("what a manager reads after a card email", () => {
   it("confirms who the card was emailed to when it worked", () => {
     assert.equal(
       deliveryMessage("Ada approved and seated at table 4", { status: "SENT" }, guest.email),
@@ -36,8 +36,8 @@ describe("what an admin reads after a card email", () => {
     assert.match(result.message, /try again/);
   });
 
-  it("for a guest an admin added: says nothing was emailed and how to get the card to them, never claims a send", () => {
-    const result = deliveryMessage("Ada approved and seated at table 4", { status: "NOT_EMAILED", reason: "ADMIN_ADDED" }, guest.email);
+  it("for a guest a manager added: says nothing was emailed and how to get the card to them, never claims a send", () => {
+    const result = deliveryMessage("Ada approved and seated at table 4", { status: "NOT_EMAILED", reason: "MANAGER_ADDED" }, guest.email);
     assert.equal(typeof result, "string");
     assert.match(result as string, /^Ada approved and seated at table 4\. No email was sent/);
     assert.match(result as string, /Download/);

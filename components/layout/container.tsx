@@ -4,7 +4,7 @@ const sizes = {
   /** Forms and single-column public pages. */
   narrow: "max-w-xl",
   default: "max-w-3xl",
-  /** Admin tables and dashboards. */
+  /** Tables and dashboards on the manage pages. */
   wide: "max-w-6xl",
 } as const;
 

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ScanLine } from "lucide-react";
 
 import { StaffBar } from "@/components/app/check-in/staff-bar";
-import { requireEventRole } from "@/lib/admin-session";
+import { requireEventRole } from "@/lib/session";
 import { EVENT_ROLE } from "@/lib/roles";
 import { routes } from "@/lib/routes";
 

@@ -1,6 +1,6 @@
 import type { CardDelivery } from "@/types/invitation";
 
-// What an admin reads after a card email. The guest stays approved (or moved)
+// What a manager reads after a card email. The guest stays approved (or moved)
 // whatever happens to the email, so a failed send says exactly that, gives the
 // reason Resend or the app reported, and says how to try again.
 

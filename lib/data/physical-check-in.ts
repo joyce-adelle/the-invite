@@ -200,7 +200,7 @@ export type CheckInProgress = {
   digital: Progress;
   physical: Progress;
   hosts: HostProgress[];
-  /** Only for admins: who arrived most recently. Never given to check-in accounts. */
+  /** Only for managers: who arrived most recently. Never given to check-in accounts. */
   recent: RecentArrival[] | null;
 };
 
@@ -211,7 +211,7 @@ const ZERO: Progress = { expected: 0, arrived: 0 };
  * Arrivals against expectations: digital guests are the approved ones (arrived
  * once checked in), physical ones are a physical table's seats (arrived as
  * counted). Counts only, unless `withRecent`, which adds names and is for
- * admins alone.
+ * managers alone.
  */
 export async function getCheckInProgress(
   eventId: string,
@@ -260,7 +260,7 @@ async function recentArrivals(eventId: string, limit = 15): Promise<RecentArriva
       where: { eventId, checkedInAt: { not: null } },
       orderBy: { checkedInAt: "desc" },
       take: limit,
-      select: { name: true, tableNumber: true, checkedInAt: true, host: { select: { name: true } }, checkedInByAdmin: userSelect },
+      select: { name: true, tableNumber: true, checkedInAt: true, host: { select: { name: true } }, checkedInByUser: userSelect },
     }),
     prisma.physicalArrival.findMany({
       where: { eventId },
@@ -277,7 +277,7 @@ async function recentArrivals(eventId: string, limit = 15): Promise<RecentArriva
         guestName: g.name,
         hostName: g.host.name,
         tableNumber: g.tableNumber,
-        by: g.checkedInByAdmin ? username(g.checkedInByAdmin) : "",
+        by: g.checkedInByUser ? username(g.checkedInByUser) : "",
       }),
     ),
     ...physical.map(

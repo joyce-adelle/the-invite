@@ -2,7 +2,7 @@ import { formatDateTime } from "@/lib/format-date";
 import { RefreshButton } from "@/components/app/check-in/refresh-button";
 import { StaffBar } from "@/components/app/check-in/staff-bar";
 import { Badge } from "@/components/ui/badge";
-import { requireEventRole } from "@/lib/admin-session";
+import { requireEventRole } from "@/lib/session";
 import {
   getCheckInProgress,
   type Progress,
@@ -42,8 +42,8 @@ function Bar({
 const fraction = (p: Progress) => `${p.arrived} / ${p.expected}`;
 
 /**
- * Arrivals so far, for door staff and admins. Check-in accounts see counts
- * only, with no names; admins also see the latest arrivals. Numbers are as of
+ * Arrivals so far, for door staff and managers. Check-in accounts see counts
+ * only, with no names; managers also see the latest arrivals. Numbers are as of
  * the moment the page was loaded; Refresh reloads them.
  */
 export async function CheckInProgressView({
@@ -53,8 +53,8 @@ export async function CheckInProgressView({
 }) {
   const { slug } = await params;
   const { user, role, event } = await requireEventRole(slug, EVENT_ROLE.CHECK_IN);
-  const admin = atLeast(role, EVENT_ROLE.ADMIN);
-  const progress = await getCheckInProgress(event.id, { withRecent: admin });
+  const manager = atLeast(role, EVENT_ROLE.MANAGER);
+  const progress = await getCheckInProgress(event.id, { withRecent: manager });
   const all: Progress = {
     expected: progress.digital.expected + progress.physical.expected,
     arrived: progress.digital.arrived + progress.physical.arrived,
@@ -194,7 +194,7 @@ export async function CheckInProgressView({
             <h2 id="recent" className="text-lg font-semibold">
               Latest arrivals{" "}
               <span className="text-sm font-normal text-muted-foreground">
-                (admins only)
+                (managers only)
               </span>
             </h2>
             {progress.recent.length === 0 ? (

@@ -17,20 +17,20 @@ const select = {
   status: true,
   checkedInAt: true,
   host: { select: { name: true } },
-  checkedInByAdmin: { select: { username: true, displayUsername: true, name: true } },
+  checkedInByUser: { select: { username: true, displayUsername: true, name: true } },
 } satisfies Prisma.GuestSelect;
 
-/** The admin is shown by username, never by their database id. */
+/** The manager is shown by username, never by their database id. */
 function toView({
   host,
-  checkedInByAdmin,
+  checkedInByUser,
   ...guest
 }: Prisma.GuestGetPayload<{ select: typeof select }>): CheckInView {
   return {
     ...guest,
     hostName: host.name,
-    checkedInBy: checkedInByAdmin
-      ? (checkedInByAdmin.displayUsername ?? checkedInByAdmin.username ?? checkedInByAdmin.name)
+    checkedInBy: checkedInByUser
+      ? (checkedInByUser.displayUsername ?? checkedInByUser.username ?? checkedInByUser.name)
       : null,
   };
 }
@@ -45,22 +45,22 @@ export async function getCheckInView(eventId: string, token: string): Promise<Ch
 /**
  * Lets a guest in, once. The whole decision is one conditional UPDATE: it only
  * matches an APPROVED guest whose check-in fields are both still empty, and it
- * fills both in the same statement. Two admins confirming at the same moment
+ * fills both in the same statement. Two managers confirming at the same moment
  * race on that row; the database lets one through, and the other finds it no
  * longer matches and is told the guest already checked in, with the first
- * admin's details, which are never overwritten.
+ * manager's details, which are never overwritten.
  *
- * `adminId` is the signed-in admin.
+ * `staffId` is the signed-in manager.
  */
-export async function checkInGuest(eventId: string, token: string, adminId: string): Promise<CheckInOutcome> {
-  if (typeof adminId !== "string" || !adminId.trim()) {
-    throw new Error("A check-in has to name the admin who did it.");
+export async function checkInGuest(eventId: string, token: string, staffId: string): Promise<CheckInOutcome> {
+  if (typeof staffId !== "string" || !staffId.trim()) {
+    throw new Error("A check-in has to name the manager who did it.");
   }
   if (!isCheckInToken(token)) return { outcome: "not-found" };
 
   const { count } = await prisma.guest.updateMany({
     where: { checkInToken: token, eventId, status: GuestStatus.APPROVED, checkedInAt: null, checkedInBy: null },
-    data: { checkedInAt: new Date(), checkedInBy: adminId },
+    data: { checkedInAt: new Date(), checkedInBy: staffId },
   });
 
   const row = await prisma.guest.findUnique({ where: { checkInToken: token, eventId }, select });

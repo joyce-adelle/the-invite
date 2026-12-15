@@ -3,16 +3,16 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireEventWrite } from "@/lib/admin-session";
+import { requireEventWrite } from "@/lib/session";
 import {
   assignTable,
   createHost,
   deleteHost,
-  HostAdminError,
+  HostManagementError,
   renameHost,
   setHostAcceptingRequests,
   updateEventSettings,
-} from "@/lib/data/host-admin";
+} from "@/lib/data/host-management";
 import { isGuestError } from "@/lib/data/errors";
 import { setTableCardType } from "@/lib/data/guests";
 import type { Event } from "@/lib/generated/prisma/client";
@@ -20,11 +20,11 @@ import { AccessCardType } from "@/lib/generated/prisma/enums";
 import { EVENT_ROLE } from "@/lib/roles";
 import { routes } from "@/lib/routes";
 
-// Host and table management (/admin/hosts), for the event's owners only. Server
+// Host and table management (/manage/hosts), for the event's owners only. Server
 // actions are public POST endpoints, so each one checks for a signed-in, active
 // owner of the event itself before
 // anything else, and validates its input. The rules live in
-// lib/data/host-admin.ts.
+// lib/data/host-management.ts.
 
 export type HostActionResult =
   | { ok: true; message: string; hostId?: string }
@@ -49,12 +49,12 @@ async function settle(
   try {
     const result = await operation();
     // The dashboard's capacity cards, the public page and every host page can change.
-    revalidatePath(routes.admin(event.slug), "layout");
+    revalidatePath(routes.manage(event.slug), "layout");
     revalidatePath(routes.event(event.slug), "layout");
     return { ok: true, ...result };
   } catch (error) {
-    revalidatePath(routes.admin(event.slug), "layout");
-    if (error instanceof HostAdminError || isGuestError(error)) return { ok: false, message: error.message };
+    revalidatePath(routes.manage(event.slug), "layout");
+    if (error instanceof HostManagementError || isGuestError(error)) return { ok: false, message: error.message };
     console.error("Host action failed", error instanceof Error ? error.name : "unknown error");
     return { ok: false, message: GENERIC_ERROR };
   }

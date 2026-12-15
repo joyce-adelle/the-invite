@@ -7,7 +7,7 @@ export type ClientEvent = {
   slug: string;
   name: string;
   timeZone: string;
-  /** Cards are emailed to guests automatically. Off: admins download them and share them. */
+  /** Cards are emailed to guests automatically. Off: managers download them and share them. */
   emailEnabled: boolean;
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
 };

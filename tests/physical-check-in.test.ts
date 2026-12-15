@@ -15,7 +15,7 @@ import {
 
 import { checkInGuest } from "@/lib/data/check-in";
 import { createGuest, setTableCardType } from "@/lib/data/guests";
-import { assignTable, HostAdminError } from "@/lib/data/host-admin";
+import { assignTable, HostManagementError } from "@/lib/data/host-management";
 import {
   getCheckInProgress,
   listHostsForCards,
@@ -292,7 +292,7 @@ describe(
         await assert.rejects(
           assignTable(EVENT, 9901, OTHER),
           (e) =>
-            e instanceof HostAdminError &&
+            e instanceof HostManagementError &&
             /already been counted in at table 9901/.test(e.message),
         );
         await assert.rejects(
@@ -355,7 +355,7 @@ describe(
         );
       });
 
-      it("has no names for check-in accounts, and the latest arrivals for admins", async () => {
+      it("has no names for check-in accounts, and the latest arrivals for managers", async () => {
         await recordPhysicalArrivals(EVENT, HOST, 9901, 1, STAFF);
         const g = await approveInvitation(EVENT,
           (
@@ -376,9 +376,9 @@ describe(
           "no guest names at all",
         );
 
-        const admin = await getCheckInProgress(EVENT, { withRecent: true });
+        const manager = await getCheckInProgress(EVENT, { withRecent: true });
         assert.ok(
-          admin.recent?.some(
+          manager.recent?.some(
             (r) =>
               r.kind === "qr" &&
               r.guestName === "Zzprint Named" &&
@@ -386,7 +386,7 @@ describe(
           ),
         );
         assert.ok(
-          admin.recent?.some(
+          manager.recent?.some(
             (r) =>
               r.kind === "physical" &&
               r.tableNumber === 9901 &&
@@ -429,14 +429,14 @@ describe("who can count printed cards", () => {
     assert.match(actions, /recordPhysicalArrivals\(event\.id, host\.data, table\.data, many\.data, user\.id\)/);
   });
 
-  it("gives guest names on the progress page to admins only", () => {
+  it("gives guest names on the progress page to managers only", () => {
     const view = readFileSync(
       "components/app/check-in/check-in-progress.tsx",
       "utf8",
     );
     assert.match(view, /const \{ user, role, event \} = await requireEventRole\(slug, EVENT_ROLE\.CHECK_IN\);/);
-    assert.match(view, /getCheckInProgress\(event\.id, \{ withRecent: admin \}\)/);
-    assert.match(view, /const admin = atLeast\(role, EVENT_ROLE\.ADMIN\);/);
+    assert.match(view, /getCheckInProgress\(event\.id, \{ withRecent: manager \}\)/);
+    assert.match(view, /const manager = atLeast\(role, EVENT_ROLE\.MANAGER\);/);
   });
 
   it("checks the session on the printed-cards page before reading anything", () => {

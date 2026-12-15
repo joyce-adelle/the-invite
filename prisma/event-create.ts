@@ -7,7 +7,7 @@
 //
 //   --name, --slug, --time-zone, --tables, --seats   required
 //   --email                                          cards are emailed to guests (off by default:
-//                                                    admins download the cards and share them)
+//                                                    managers download the cards and share them)
 //   --owner <username>                               also makes an owner account for the event. Its
 //                                                    password is OWNER_PASSWORD if set, otherwise a
 //                                                    random one, printed once and never stored in clear.

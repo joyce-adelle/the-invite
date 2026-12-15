@@ -2,14 +2,14 @@ import { cn } from "@/lib/utils";
 
 /**
  * Title block for a page. `public` uses the display serif with a gold rule;
- * `admin` stays compact and left-aligned with room for actions.
+ * `manage` stays compact and left-aligned with room for actions.
  */
 export function PageHeader({
   title,
   description,
   eyebrow,
   actions,
-  variant = "admin",
+  variant = "manage",
   className,
 }: {
   title: React.ReactNode;
@@ -17,7 +17,7 @@ export function PageHeader({
   /** Small label above the title. */
   eyebrow?: React.ReactNode;
   actions?: React.ReactNode;
-  variant?: "public" | "admin";
+  variant?: "public" | "manage";
   className?: string;
 }) {
   if (variant === "public") {

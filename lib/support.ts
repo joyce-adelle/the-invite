@@ -1,6 +1,6 @@
 import { SupportIssueType } from "@/types/support";
 
-// Wording for the help form and the admin views. Safe to import anywhere.
+// Wording for the help form and the manage pages. Safe to import anywhere.
 
 /** In the order shown in the form's select. `form` is what the guest sees; `short` suits badges. */
 export const SUPPORT_ISSUES: readonly { value: SupportIssueType; form: string; short: string }[] = [

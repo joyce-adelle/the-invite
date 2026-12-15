@@ -4,7 +4,7 @@ import type { CheckInActionResult } from "@/types/check-in";
 import { checkInGuest } from "@/lib/data/check-in";
 import { getEventOfCheckInToken } from "@/lib/data/events";
 import { eventAllowsWrites, eventNotEditableReason } from "@/lib/event-access";
-import { getAccessIn } from "@/lib/admin-session";
+import { getAccessIn } from "@/lib/session";
 import { isCheckInToken } from "@/lib/check-in/check-in-path";
 import { EVENT_ROLE } from "@/lib/roles";
 import { routes } from "@/lib/routes";
@@ -33,7 +33,7 @@ export async function confirmCheckInAction(token: string): Promise<CheckInAction
   try {
     const result = await checkInGuest(access.event.id, token, access.user.id);
     // The dashboard's attendance numbers and list changed.
-    if (result.outcome === "checked-in") revalidatePath(routes.admin(access.event.slug));
+    if (result.outcome === "checked-in") revalidatePath(routes.manage(access.event.slug));
     return result;
   } catch (error) {
     // Name only: a database error's message can quote the token it was given.

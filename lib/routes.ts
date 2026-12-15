@@ -1,6 +1,7 @@
 // Every address in the app, in one place, so pages and components never build
 // one by hand. An event's pages live under its address (slug): the public ones
-// at /e/<slug>, admin at /admin/<slug>, door staff at /check-in/event/<slug>.
+// at /e/<slug>, the people who run it at /manage/<slug>, door staff at /check-in/event/<slug>.
+// (/admin is kept for the platform Admin area, built later.)
 // A guest's QR code is the one address without an event: /check-in/<token>.
 // No server imports here, so client components can use it.
 
@@ -20,17 +21,17 @@ export const routes = {
     if (event) query.set("event", event);
     if (next) query.set("next", next);
     const search = query.toString();
-    return search ? `/admin/login?${search}` : "/admin/login";
+    return search ? `/login?${search}` : "/login";
   },
 
-  // Admin: everything under /admin/<slug>.
-  adminHome: "/admin",
-  admin: (slug: string) => `/admin/${slug}`,
-  adminSupport: (slug: string) => `/admin/${slug}/support`,
-  adminHosts: (slug: string) => `/admin/${slug}/hosts`,
-  adminHost: (slug: string, hostId: string) => `/admin/${slug}/hosts/${enc(hostId)}`,
-  adminAccounts: (slug: string) => `/admin/${slug}/accounts`,
-  adminGuestCard: (slug: string, guestId: string) => `/admin/${slug}/guests/${guestId}/access-card`,
+  // Managing an event: everything under /manage/<slug>.
+  manageHome: "/manage",
+  manage: (slug: string) => `/manage/${slug}`,
+  manageSupport: (slug: string) => `/manage/${slug}/support`,
+  manageHosts: (slug: string) => `/manage/${slug}/hosts`,
+  manageHost: (slug: string, hostId: string) => `/manage/${slug}/hosts/${enc(hostId)}`,
+  manageAccounts: (slug: string) => `/manage/${slug}/accounts`,
+  manageGuestCard: (slug: string, guestId: string) => `/manage/${slug}/guests/${guestId}/access-card`,
 
   // The door.
   checkInHome: "/check-in",

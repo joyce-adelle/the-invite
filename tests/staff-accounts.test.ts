@@ -34,7 +34,7 @@ import {
 import { createTestEvent, deleteTestEvent } from "./test-event";
 
 // An event's staff accounts end to end against the real database and Better
-// Auth: made by an owner or admin, signing in as <event>:<name>, what each role
+// Auth: made by an owner or manager, signing in as <event>:<name>, what each role
 // may do, disabling, and password resets. Accounts are named "tcu…" and removed
 // afterwards, so these only run against a local database.
 const url = process.env.DATABASE_URL ?? "";
@@ -51,14 +51,14 @@ const HOST_ID = "test-checkin-users";
 
 const createCheckInUser = (headers: Headers, input: NewAccountInput) =>
   createStaffAccount(headers, event, input, EVENT_ROLE.CHECK_IN);
-const createAdminUser = (headers: Headers, input: NewAccountInput) =>
-  createStaffAccount(headers, event, input, EVENT_ROLE.ADMIN);
+const createManagerUser = (headers: Headers, input: NewAccountInput) =>
+  createStaffAccount(headers, event, input, EVENT_ROLE.MANAGER);
 const setDisabled = (headers: Headers, id: string, disabled: boolean) =>
   setStaffAccountDisabled(headers, event, id, disabled);
 const resetPassword = (headers: Headers, id: string, password: string) =>
   resetStaffAccountPassword(headers, event, id, password);
 const listCheckInUsers = () => listStaffAccounts(event.id, EVENT_ROLE.CHECK_IN);
-const listAdminUsers = () => listStaffAccounts(event.id, "admins");
+const listManagerUsers = () => listStaffAccounts(event.id, "managers");
 
 type SignIn = { ok: true; headers: Headers; userId: string } | { ok: false; status: unknown; code?: string };
 
@@ -193,7 +193,7 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       assert.ok(!bare.ok, "an event's staff always sign in with their event");
     });
 
-    it("lists check-in accounts with their status, never a password, and never an admin", async () => {
+    it("lists check-in accounts with their status, never a password, and never a manager", async () => {
       await createCheckInUser(owner, { username: "tcu_list_b", password: PASSWORD });
       const a = await createCheckInUser(owner, { username: "tcu_list_a", password: PASSWORD });
       await setDisabled(owner, a.id, true);
@@ -254,10 +254,10 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       door = await staffSignedIn("tcu_door", PASSWORD);
     });
 
-    it("has no admin rights by role", async () => {
+    it("has no manager rights by role", async () => {
       const role = await roleOf(door);
       assert.equal(role, EVENT_ROLE.CHECK_IN);
-      assert.equal(atLeast(role, EVENT_ROLE.ADMIN), false);
+      assert.equal(atLeast(role, EVENT_ROLE.MANAGER), false);
       assert.equal(atLeast(role, EVENT_ROLE.CHECK_IN), true);
       assert.equal(homeFor(role, EVENT_SLUG), "/check-in/event/test-staff-accounts");
       assert.equal(isPlatformSuperAdmin((await sessionOf(door))!.user), false);
@@ -326,10 +326,10 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
     });
 
     it("leaves a disabled account with no role in the event, should a session ever survive", async () => {
-      const made = await createAdminUser(owner, { username: "tcu_ghost", password: PASSWORD });
+      const made = await createManagerUser(owner, { username: "tcu_ghost", password: PASSWORD });
       const ghost = await staffSignedIn("tcu_ghost", PASSWORD);
       const user = (await sessionOf(ghost))!.user;
-      assert.equal(await roleIn(user, event.id), EVENT_ROLE.ADMIN);
+      assert.equal(await roleIn(user, event.id), EVENT_ROLE.MANAGER);
       assert.equal(await roleIn({ ...user, banned: true }, event.id), null);
       assert.equal(await roleIn({ id: made.id, role: PLATFORM_ROLE.SUPER_ADMIN, banned: true }, event.id), null);
     });
@@ -343,17 +343,17 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
     });
 
     it("never lets anyone change an owner, whoever asks, nor an account that doesn't exist", async () => {
-      await createAdminUser(owner, { username: "tcu_other_boss", password: PASSWORD });
-      const admin = await staffSignedIn("tcu_other_boss", PASSWORD);
+      await createManagerUser(owner, { username: "tcu_other_boss", password: PASSWORD });
+      const manager = await staffSignedIn("tcu_other_boss", PASSWORD);
       const platform = await platformSignedIn();
-      for (const who of [admin, owner, platform]) {
+      for (const who of [manager, owner, platform]) {
         await rejectsWith("PROTECTED", setDisabled(who, ownerId, true));
         await rejectsWith("PROTECTED", resetPassword(who, ownerId, "a new password"));
       }
       await rejectsWith("NOT_FOUND", setDisabled(owner, "no-such-user", true));
       assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: ownerId } })).banned, false);
       assert.ok((await signInStaff(OWNER.username, OWNER.password)).ok, "the owner's password is unchanged");
-      const listed = (await listAdminUsers()).find((a) => a.id === ownerId);
+      const listed = (await listManagerUsers()).find((a) => a.id === ownerId);
       assert.equal(listed?.role, EVENT_ROLE.OWNER);
     });
 
@@ -367,17 +367,17 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       assert.ok((await signIn(PLATFORM.username, PLATFORM.password)).ok, "its password is unchanged");
     });
 
-    it("never lets an admin disable or reset their own account", async () => {
-      const made = await createAdminUser(owner, { username: "tcu_self", password: PASSWORD });
+    it("never lets a manager disable or reset their own account", async () => {
+      const made = await createManagerUser(owner, { username: "tcu_self", password: PASSWORD });
       const self = await staffSignedIn("tcu_self", PASSWORD);
       await rejectsWith("PROTECTED", setDisabled(self, made.id, true));
       await rejectsWith("PROTECTED", resetPassword(self, made.id, "a new password"));
       assert.ok(await sessionOf(self), "still signed in");
     });
 
-    it("lets only an owner change an admin; any admin still manages check-in users", async () => {
-      const target = await createAdminUser(owner, { username: "tcu_target_admin", password: PASSWORD });
-      await createAdminUser(owner, { username: "tcu_plain_admin", password: PASSWORD });
+    it("lets only an owner change a manager; any manager still manages check-in users", async () => {
+      const target = await createManagerUser(owner, { username: "tcu_target_admin", password: PASSWORD });
+      await createManagerUser(owner, { username: "tcu_plain_admin", password: PASSWORD });
       const plain = await staffSignedIn("tcu_plain_admin", PASSWORD);
       await rejectsWith("FORBIDDEN", setDisabled(plain, target.id, true));
       await rejectsWith("FORBIDDEN", resetPassword(plain, target.id, "a new password"));
@@ -407,82 +407,82 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
     });
   });
 
-  describe("an owner making an admin", () => {
-    it("creates an admin who signs in as <event>:<name> and has every admin right, but no owner right", async () => {
-      const made = await createAdminUser(owner, { username: "TCU_Boss2", password: PASSWORD });
-      assert.equal(made.role, EVENT_ROLE.ADMIN);
+  describe("an owner making a manager", () => {
+    it("creates a manager who signs in as <event>:<name> and has every manager right, but no owner right", async () => {
+      const made = await createManagerUser(owner, { username: "TCU_Boss2", password: PASSWORD });
+      assert.equal(made.role, EVENT_ROLE.MANAGER);
       assert.equal(made.username, "TCU_Boss2");
 
       const row = await prisma.user.findUniqueOrThrow({
         where: { id: made.id },
         include: { accounts: true, memberships: true },
       });
-      assert.equal(row.role, PLATFORM_ROLE.USER, "an event admin has no platform powers");
+      assert.equal(row.role, PLATFORM_ROLE.USER, "an event manager has no platform powers");
       assert.equal(row.username, "test-staff-accounts:tcu_boss2");
-      assert.deepEqual(row.memberships.map((m) => m.role), [EVENT_ROLE.ADMIN]);
+      assert.deepEqual(row.memberships.map((m) => m.role), [EVENT_ROLE.MANAGER]);
       assert.equal(row.banned, false);
       assert.ok(row.accounts[0].password && !row.accounts[0].password.includes(PASSWORD), "only a hash is stored");
 
       const boss2 = await staffSignedIn("tcu_boss2", PASSWORD);
       const role = await roleOf(boss2);
-      assert.equal(atLeast(role, EVENT_ROLE.ADMIN), true);
+      assert.equal(atLeast(role, EVENT_ROLE.MANAGER), true);
       assert.equal(atLeast(role, EVENT_ROLE.OWNER), false);
-      assert.equal(homeFor(role, EVENT_SLUG), "/admin/test-staff-accounts");
+      assert.equal(homeFor(role, EVENT_SLUG), "/manage/test-staff-accounts");
       assert.equal(isPlatformSuperAdmin((await sessionOf(boss2))!.user), false);
-      // It can make check-in accounts, but not admins: only an owner can.
+      // It can make check-in accounts, but not managers: only an owner can.
       await createCheckInUser(boss2, { username: "tcu_by_boss2", password: PASSWORD });
-      await rejectsWith("FORBIDDEN", createAdminUser(boss2, { username: "tcu_boss3", password: PASSWORD }));
+      await rejectsWith("FORBIDDEN", createManagerUser(boss2, { username: "tcu_boss3", password: PASSWORD }));
       assert.equal(await usersNamed("tcu_boss3"), 0);
     });
 
-    it("lists owners first, then admins oldest first, and never check-in accounts", async () => {
-      await createAdminUser(owner, { username: "tcu_listed_admin", password: PASSWORD });
+    it("lists owners first, then managers oldest first, and never check-in accounts", async () => {
+      await createManagerUser(owner, { username: "tcu_listed_admin", password: PASSWORD });
       await createCheckInUser(owner, { username: "tcu_listed_door", password: PASSWORD });
-      const admins = await listAdminUsers();
+      const managers = await listManagerUsers();
       assert.deepEqual(
-        admins.map((a) => [a.username, a.role]),
+        managers.map((a) => [a.username, a.role]),
         [
           [OWNER.username, EVENT_ROLE.OWNER],
-          ["tcu_listed_admin", EVENT_ROLE.ADMIN],
+          ["tcu_listed_admin", EVENT_ROLE.MANAGER],
         ],
       );
-      for (const a of admins) assert.ok(!("password" in a) && !("email" in a));
+      for (const a of managers) assert.ok(!("password" in a) && !("email" in a));
       assert.ok(!(await listCheckInUsers()).some((u) => u.username === "tcu_listed_admin"));
     });
 
     it("refuses a username any account of the event already has, in any case, and keeps its role", async () => {
       await createCheckInUser(owner, { username: "tcu_shared", password: PASSWORD });
-      await rejectsWith("USERNAME_TAKEN", createAdminUser(owner, { username: "TCU_SHARED", password: PASSWORD }));
-      await rejectsWith("USERNAME_TAKEN", createAdminUser(owner, { username: OWNER.username, password: PASSWORD }));
+      await rejectsWith("USERNAME_TAKEN", createManagerUser(owner, { username: "TCU_SHARED", password: PASSWORD }));
+      await rejectsWith("USERNAME_TAKEN", createManagerUser(owner, { username: OWNER.username, password: PASSWORD }));
       const row = await prisma.user.findUniqueOrThrow({
         where: { username: storedName("tcu_shared") },
         include: { memberships: true },
       });
-      assert.deepEqual(row.memberships.map((m) => m.role), [EVENT_ROLE.CHECK_IN], "not turned into an admin");
+      assert.deepEqual(row.memberships.map((m) => m.role), [EVENT_ROLE.CHECK_IN], "not turned into a manager");
     });
 
     it("can't be done by a check-in account", async () => {
       await createCheckInUser(owner, { username: "tcu_door_x", password: PASSWORD });
       const door = await staffSignedIn("tcu_door_x", PASSWORD);
-      await rejectsWith("FORBIDDEN", createAdminUser(door, { username: "tcu_wannabe", password: PASSWORD }));
+      await rejectsWith("FORBIDDEN", createManagerUser(door, { username: "tcu_wannabe", password: PASSWORD }));
       assert.equal(await usersNamed("tcu_wannabe"), 0);
     });
 
-    it("can't be done by a disabled admin's old session", async () => {
-      const made = await createAdminUser(owner, { username: "tcu_gone", password: PASSWORD });
+    it("can't be done by a disabled manager's old session", async () => {
+      const made = await createManagerUser(owner, { username: "tcu_gone", password: PASSWORD });
       const gone = await staffSignedIn("tcu_gone", PASSWORD);
       await prisma.user.update({ where: { id: made.id }, data: { banned: true } });
       // Even with the session still there, a disabled account has no role.
-      await rejectsWith("FORBIDDEN", createAdminUser(gone, { username: "tcu_after", password: PASSWORD }));
+      await rejectsWith("FORBIDDEN", createManagerUser(gone, { username: "tcu_after", password: PASSWORD }));
       await prisma.session.deleteMany({ where: { userId: made.id } });
-      await rejectsWith("FORBIDDEN", createAdminUser(gone, { username: "tcu_after", password: PASSWORD }));
+      await rejectsWith("FORBIDDEN", createManagerUser(gone, { username: "tcu_after", password: PASSWORD }));
       assert.equal(await usersNamed("tcu_after"), 0);
     });
 
-    it("lets an owner disable, re-enable and reset an admin, who loses admin rights while disabled", async () => {
-      const made = await createAdminUser(owner, { username: "tcu_managed", password: PASSWORD });
+    it("lets an owner disable, re-enable and reset a manager, who loses manager rights while disabled", async () => {
+      const made = await createManagerUser(owner, { username: "tcu_managed", password: PASSWORD });
       const laptop = await staffSignedIn("tcu_managed", PASSWORD);
-      assert.equal(await roleOf(laptop), EVENT_ROLE.ADMIN);
+      assert.equal(await roleOf(laptop), EVENT_ROLE.MANAGER);
 
       assert.equal((await setDisabled(owner, made.id, true)).disabled, true);
       assert.equal(await sessionOf(laptop), null, "signed out everywhere");
@@ -493,16 +493,16 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       assert.ok((await signInStaff("tcu_managed", PASSWORD)).ok, "back in with the same password");
 
       const phone = await staffSignedIn("tcu_managed", PASSWORD);
-      await resetPassword(owner, made.id, "a fresh admin password");
+      await resetPassword(owner, made.id, "a fresh manager password");
       assert.equal(await sessionOf(phone), null);
       assert.equal((await signInStaff("tcu_managed", PASSWORD)).ok, false);
-      assert.ok((await signInStaff("tcu_managed", "a fresh admin password")).ok);
-      const again = await staffSignedIn("tcu_managed", "a fresh admin password");
-      assert.equal(await roleOf(again), EVENT_ROLE.ADMIN, "still an admin");
+      assert.ok((await signInStaff("tcu_managed", "a fresh manager password")).ok);
+      const again = await staffSignedIn("tcu_managed", "a fresh manager password");
+      assert.equal(await roleOf(again), EVENT_ROLE.MANAGER, "still a manager");
     });
 
-    it("can't be done to an admin by a check-in account", async () => {
-      const made = await createAdminUser(owner, { username: "tcu_target", password: PASSWORD });
+    it("can't be done to a manager by a check-in account", async () => {
+      const made = await createManagerUser(owner, { username: "tcu_target", password: PASSWORD });
       await createCheckInUser(owner, { username: "tcu_door_y", password: PASSWORD });
       const door = await staffSignedIn("tcu_door_y", PASSWORD);
       await rejectsWith("FORBIDDEN", setDisabled(door, made.id, true));
@@ -511,10 +511,10 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
     });
 
     it("validates username and password the same way as for a check-in account", async () => {
-      await rejectsWith("INVALID", createAdminUser(owner, { username: "tcu_short_pw", password: "short" }));
+      await rejectsWith("INVALID", createManagerUser(owner, { username: "tcu_short_pw", password: "short" }));
       await rejectsWith("INVALID", createCheckInUser(owner, { username: "tcu_short_pw", password: "short" }));
-      await rejectsWith("INVALID", createAdminUser(owner, { username: "no spaces allowed", password: PASSWORD }));
-      await rejectsWith("INVALID", createAdminUser(owner, { username: "other:door", password: PASSWORD }));
+      await rejectsWith("INVALID", createManagerUser(owner, { username: "no spaces allowed", password: PASSWORD }));
+      await rejectsWith("INVALID", createManagerUser(owner, { username: "other:door", password: PASSWORD }));
       assert.equal(await usersNamed("tcu_short_pw"), 0);
     });
   });
@@ -526,7 +526,7 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       assert.equal(session.user.role, PLATFORM_ROLE.SUPER_ADMIN);
       assert.equal(isPlatformSuperAdmin(session.user), true);
       assert.equal(await roleIn(session.user, event.id), EVENT_ROLE.OWNER);
-      assert.equal(homeFor(EVENT_ROLE.OWNER, EVENT_SLUG), "/admin/test-staff-accounts");
+      assert.equal(homeFor(EVENT_ROLE.OWNER, EVENT_SLUG), "/manage/test-staff-accounts");
 
       const row = await prisma.user.findUniqueOrThrow({
         where: { id: session.user.id },
@@ -537,11 +537,11 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       assert.equal(row.memberships.length, 0, "and no membership: it needs none");
     });
 
-    it("can make and manage an event's admins and check-in accounts", async () => {
+    it("can make and manage an event's managers and check-in accounts", async () => {
       const platform = await platformSignedIn();
-      const admin = await createAdminUser(platform, { username: "tcu_by_platform", password: PASSWORD });
+      const manager = await createManagerUser(platform, { username: "tcu_by_platform", password: PASSWORD });
       const door = await createCheckInUser(platform, { username: "tcu_door_by_platform", password: PASSWORD });
-      assert.equal((await setDisabled(platform, admin.id, true)).disabled, true);
+      assert.equal((await setDisabled(platform, manager.id, true)).disabled, true);
       await resetPassword(platform, door.id, "another door password");
       assert.ok((await signInStaff("tcu_door_by_platform", "another door password")).ok);
     });
@@ -603,7 +603,7 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
   describe("the database", () => {
     it("only has the two platform roles: it refuses an event role or anything else", async () => {
       const made = await createCheckInUser(owner, { username: "tcu_role", password: PASSWORD });
-      for (const role of ["superuser", "admin", "check_in", "OWNER"]) {
+      for (const role of ["superuser", "manager", "check_in", "OWNER"]) {
         await assert.rejects(prisma.user.update({ where: { id: made.id }, data: { role } }), role);
       }
     });

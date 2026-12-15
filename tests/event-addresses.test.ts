@@ -126,29 +126,38 @@ describe("event addresses and status", { skip: !isLocal && "DATABASE_URL is not 
       await assert.rejects(createEvent({ slug: "login", name: "Nope", timeZone: "UTC", maxTables: 1, seatsPerTable: 1 }), /own pages/);
     });
 
-    it("can't have an event address shadow one of the old-link redirects, which are checked before any page", async () => {
+    it("keeps old links working without a redirect ever standing in front of a live page", async () => {
       const { default: config } = await import("../next.config");
       const redirects = await config.redirects!();
-      assert.ok(redirects.length >= 7);
-      for (const { source } of redirects) {
-        const [first, second] = source.split("/").filter(Boolean);
-        // /invite/... starts with a reserved word; /admin/x and /check-in/x have a reserved word in the slug position.
-        const word = first === "invite" ? first : second;
-        assert.ok(isReservedEventSlug(word), `${source}: "${word}" must be a reserved address, or an event of that name would be shadowed`);
+      assert.ok(redirects.length >= 10);
+      // Redirects are checked before any page, so none may start where a live page does...
+      const LIVE = ["/e/", "/manage/", "/check-in/event/", "/login"];
+      for (const { source, destination } of redirects) {
+        assert.ok(!LIVE.some((live) => source.startsWith(live)), `${source} would hide a live page`);
+        // ...and each leads to one.
+        assert.ok(LIVE.some((live) => destination.startsWith(live)) || destination === "/manage", `${source} goes to ${destination}, which isn't a live page`);
       }
+      const to = (path: string) => redirects.find((r) => r.source === path)?.destination;
+      assert.equal(to("/admin/login"), "/login");
+      assert.equal(to("/admin"), "/manage");
+      assert.equal(to("/admin/:slug/:path*"), "/manage/:slug/:path*", "an event's old /admin address becomes /manage");
+      // The specific event #1 links come before that catch-all, which would read "hosts" as an event.
+      const order = redirects.map((r) => r.source);
+      assert.ok(order.indexOf("/admin/hosts/:path*") < order.indexOf("/admin/:slug/:path*"));
+      assert.ok(order.indexOf("/admin/login") < order.indexOf("/admin/:slug/:path*"));
     });
 
     it("builds every address from the event's, so no page writes one by hand", () => {
       assert.equal(routes.event("ada"), "/e/ada");
       assert.equal(routes.invite("ada", "family"), "/e/ada/invite/family");
       assert.equal(routes.invite("ada", "family", "received"), "/e/ada/invite/family/received");
-      assert.equal(routes.admin("ada"), "/admin/ada");
-      assert.equal(routes.adminHost("ada", "a b"), "/admin/ada/hosts/a%20b");
-      assert.equal(routes.adminGuestCard("ada", "g1"), "/admin/ada/guests/g1/access-card");
+      assert.equal(routes.manage("ada"), "/manage/ada");
+      assert.equal(routes.manageHost("ada", "a b"), "/manage/ada/hosts/a%20b");
+      assert.equal(routes.manageGuestCard("ada", "g1"), "/manage/ada/guests/g1/access-card");
       assert.equal(routes.checkIn("ada"), "/check-in/event/ada");
       assert.equal(routes.checkInPrinted("ada"), "/check-in/event/ada/printed");
-      assert.equal(routes.login(), "/admin/login");
-      assert.equal(routes.login({ event: "ada", next: "/check-in/x" }), "/admin/login?event=ada&next=%2Fcheck-in%2Fx");
+      assert.equal(routes.login(), "/login");
+      assert.equal(routes.login({ event: "ada", next: "/check-in/x" }), "/login?event=ada&next=%2Fcheck-in%2Fx");
     });
   });
 
@@ -264,7 +273,7 @@ describe("event addresses and status", { skip: !isLocal && "DATABASE_URL is not 
     it("lists a member's events with their role, a platform super admin's every event, and a disabled account's none", async () => {
       await prisma.eventMember.createMany({
         data: [
-          { eventId: sides.live.id, userId: STAFF, role: EVENT_ROLE.ADMIN },
+          { eventId: sides.live.id, userId: STAFF, role: EVENT_ROLE.MANAGER },
           { eventId: sides.ended.id, userId: STAFF, role: EVENT_ROLE.CHECK_IN },
         ],
       });
@@ -273,7 +282,7 @@ describe("event addresses and status", { skip: !isLocal && "DATABASE_URL is not 
         mine.map((e) => [e.slug, e.role, e.status]).sort(),
         [
           [SLUGS.ended, EVENT_ROLE.CHECK_IN, "ARCHIVED"],
-          [SLUGS.live, EVENT_ROLE.ADMIN, "PUBLISHED"],
+          [SLUGS.live, EVENT_ROLE.MANAGER, "PUBLISHED"],
         ],
       );
       assert.deepEqual(await listEventsFor({ id: STAFF, role: "user", banned: true }), []);

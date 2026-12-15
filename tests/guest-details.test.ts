@@ -22,7 +22,7 @@ import type { Guest } from "@/types/guest";
 import { fakeEmailClient } from "./fake-email";
 import { readCard } from "./pdf-helpers";
 
-// Adding guests as an admin (names may repeat) and correcting a guest's name
+// Adding guests as a manager (names may repeat) and correcting a guest's name
 // or email. Own host and tables (ids starting "test-", table numbers 9301+),
 // removed afterwards, so only against a local database.
 const url = process.env.DATABASE_URL ?? "";
@@ -88,7 +88,7 @@ describe("adding and editing guests", { skip: !isLocal && "DATABASE_URL is not a
     await prisma.$disconnect();
   });
 
-  describe("an admin adding a guest", () => {
+  describe("a manager adding a guest", () => {
     it("creates a pending guest who takes no capacity", async () => {
       const guest = await add("Zzedit Ada Obi");
       assert.equal(guest.status, "PENDING");

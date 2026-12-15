@@ -30,6 +30,6 @@ export function afterVisitingLogin({
   role?: EventRole | null;
 }): string | null {
   if (!signedIn) return null;
-  if (!slug) return next ? null : routes.adminHome;
+  if (!slug) return next ? null : routes.manageHome;
   return role ? (next ?? homeFor(role, slug)) : null;
 }

@@ -29,5 +29,5 @@ export function viewToSupportStatus(view: SupportView): SupportRequestStatus | u
 
 /** The default is left out of the URL to keep it short. */
 export function supportHref(slug: string, view: SupportView): string {
-  return view === DEFAULT_SUPPORT_VIEW ? routes.adminSupport(slug) : `${routes.adminSupport(slug)}?status=${view}`;
+  return view === DEFAULT_SUPPORT_VIEW ? routes.manageSupport(slug) : `${routes.manageSupport(slug)}?status=${view}`;
 }

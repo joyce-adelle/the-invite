@@ -3,7 +3,7 @@ import { CalendarCheck, PencilLine } from "lucide-react";
 import type { ClientEvent } from "@/lib/client-event";
 
 /**
- * A line at the top of an event's admin and door pages when it isn't live, so
+ * A line at the top of an event's manage and door pages when it isn't live, so
  * nothing looks changeable and then fails: an ended event is read-only for
  * everyone, and a draft can't be changed (or seen by guests) until it is
  * published. Nothing for a live event.
@@ -24,7 +24,7 @@ export function EventStatusNotice({ status, canWrite }: { status: ClientEvent["s
         ) : canWrite ? (
           <>
             <span className="font-medium">This event is a draft.</span> Guests can&apos;t see it yet. You can set it up as the platform
-            administrator; staff can&apos;t change anything until it is published.
+            Admin; managers can&apos;t change anything until it is published.
           </>
         ) : (
           <>

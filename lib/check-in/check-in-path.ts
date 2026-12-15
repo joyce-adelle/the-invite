@@ -14,7 +14,7 @@ export function checkInPath(token: string): string {
 }
 
 /**
- * Where sign-in may send an admin back to (?next=…): only a check-in address,
+ * Where sign-in may send a manager back to (?next=…): only a check-in address,
  * exactly as this app makes them. Anything else, such as another site or
  * another page, is ignored, so the login page can't be used as an open redirect.
  */

@@ -25,7 +25,7 @@ import { PLATFORM_ROLE } from "@/lib/roles";
 // event_members (lib/event-access.ts), so Better Auth's admin API is for the
 // platform super admin alone. An event's own staff accounts are managed by the
 // app itself (lib/staff-accounts.ts), scoped to that event, and never through
-// it: one event's admin must not be able to reach another event's accounts.
+// it: one event's manager must not be able to reach another event's accounts.
 //
 // A staff account's username is "<event slug>:<name>", so two events can each
 // have a "door1"; platform accounts have a plain one.
@@ -63,7 +63,7 @@ export const auth = betterAuth({
       adminRoles: [PLATFORM_ROLE.SUPER_ADMIN],
       // Least privilege: an account made without a role has no platform powers.
       defaultRole: PLATFORM_ROLE.USER,
-      bannedUserMessage: "This account has been disabled. Please ask an event administrator.",
+      bannedUserMessage: "This account has been disabled. Please ask an event manager.",
     }),
     // Must stay last so it can forward Set-Cookie headers from server actions.
     nextCookies(),

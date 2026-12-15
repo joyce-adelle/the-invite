@@ -1,13 +1,13 @@
 import type { GuestStatus } from "./guest";
 
-/** What the check-in page shows an admin. It has no email and no database id. */
+/** What the check-in page shows a manager. It has no email and no database id. */
 export type CheckInView = {
   name: string;
   hostName: string;
   tableNumber: number | null;
   status: GuestStatus;
   checkedInAt: Date | null;
-  /** The username of the admin who checked them in. */
+  /** The username of the manager who checked them in. */
   checkedInBy: string | null;
 };
 

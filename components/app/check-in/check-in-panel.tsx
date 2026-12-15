@@ -11,7 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { useState, useTransition } from "react";
 
 import type { CheckInView } from "@/types/check-in";
-import { GuestStatusBadge } from "@/components/app/admin/guest-status-badge";
+import { GuestStatusBadge } from "@/components/app/manage/guest-status-badge";
 import Link from "next/link";
 import { checkInPath } from "@/lib/check-in/check-in-path";
 import { checkInState } from "@/lib/check-in/check-in-state";
@@ -44,7 +44,7 @@ export function CheckInPanel({
 }: {
   token: string;
   initial: CheckInView;
-  /** An admin, who can look into a problem in the dashboard; a check-in account can't. */
+  /** A manager, who can look into a problem in the dashboard; a check-in account can't. */
   canManage: boolean;
 }) {
   const { slug } = useEvent();
@@ -208,8 +208,8 @@ export function CheckInPanel({
           >
             {state.reason}{" "}
             {canManage
-              ? "Please check the situation in the admin dashboard before letting this guest in."
-              : "Please don't let this guest in until an event administrator has looked into it."}
+              ? "Please check the situation in the dashboard before letting this guest in."
+              : "Please don't let this guest in until an event manager has looked into it."}
             {guest.checkedInAt && (
               <>
                 {" "}
@@ -237,10 +237,10 @@ export function CheckInPanel({
 
         {state.kind === "not-eligible" && canManage && (
           <Link
-            href={routes.admin(slug)}
+            href={routes.manage(slug)}
             className={cn(buttonVariants({ variant: "outline" }), "w-full")}
           >
-            Open the admin dashboard
+            Open the dashboard
           </Link>
         )}
       </div>

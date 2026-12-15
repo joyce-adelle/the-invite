@@ -4,7 +4,7 @@ import { CheckInPanel } from "@/components/app/check-in/check-in-panel";
 import { InvalidInvitation } from "@/components/app/check-in/invalid-invitation";
 import { RestrictedAccess } from "@/components/app/check-in/restricted-access";
 import { StaffBar } from "@/components/app/check-in/staff-bar";
-import { getAccessIn, getCurrentSession } from "@/lib/admin-session";
+import { getAccessIn, getCurrentSession } from "@/lib/session";
 import { getCheckInView } from "@/lib/data/check-in";
 import { getEventOfCheckInToken } from "@/lib/data/events";
 import { atLeast, EVENT_ROLE } from "@/lib/roles";
@@ -30,7 +30,7 @@ export async function CheckInContent({
   if (!access) return <RestrictedAccess token={token} signedIn={(await getCurrentSession()) !== null} />;
 
   const guest = await getCheckInView(access.event.id, token);
-  const canManage = atLeast(access.role, EVENT_ROLE.ADMIN);
+  const canManage = atLeast(access.role, EVENT_ROLE.MANAGER);
 
   return (
     <EventProvider event={toClientEvent(access.event)}>

@@ -2,6 +2,9 @@
 
 **Goal:** TheInvite holds any number of events in one database. Every guest, host, table, help request, door count and staff role belongs to exactly one event, and nobody can see or change another event's data. The finished first event (Ìyá Òpékè @ 80) becomes event #1, archived and read-only.
 
+
+> **Renamed after PR 3.** "Admin" now means the platform's own people (the old *super admin*, `users.role = super_admin`). The people who run one event are **managers**, and the pages they use are at `/manage/<address>`. Read this plan with that in mind: wherever it says an event's *admin* or the `ADMIN` role it now means *manager* (`MANAGER`, migration `20261216120000_event_role_manager`); `/admin/<address>/…` is `/manage/<address>/…`; `/admin/login` is `/login`; `lib/admin-session.ts` is `lib/session.ts`; `host-admin` is `host-management`; and `createdByAdmin` is `createdByManager`. Old `/admin/…` links redirect. The README's "Who's who" table is the current vocabulary.
+
 **Out of scope:** organiser sign-up and the create-event wizard (stage 5), designs (stage 4), editing event details in the app (stage 3), payments (stage 6) and the platform console (stage 7). In this stage only the platform super admin creates events, with a script.
 
 **Done when:**
@@ -186,7 +189,7 @@ As today, nobody can change their own account, an OWNER, or a platform super adm
 - **A QR code still carries only its token.** `getEventOfCheckInToken` finds the event; the page and the action check the person's role in *that* event. A code of another event, one that is nobody's, and a stranger all get the same restricted page (a hint appears if they are signed in, the same for all three).
 - **Reserved addresses** (`login`, `hosts`, `accounts`, `support`, `guests`, `new`, `api`, `admin`, `e`, `check-in`, `invite`, `event`, `printed`, `progress`) are refused in code and by a database check (`20261215150000_event_slug_reserved`), because the redirects for event #1's old links and `/admin/login` sit beside event addresses.
 - **Dashboard filters carry their event** (`DashboardFilters.slug`) so the server components that build links need no extra props; dates are formatted in the event's time zone from the event context.
-- **The email switch has a reason on "not emailed"** (`ADMIN_ADDED` or `EMAIL_OFF`), and a manual send in an email-off event is refused with `EMAIL_OFF`. Bulk "download all cards" is still stage 3.
+- **The email switch has a reason on "not emailed"** (`MANAGER_ADDED` or `EMAIL_OFF`), and a manual send in an email-off event is refused with `EMAIL_OFF`. Bulk "download all cards" is still stage 3.
 - **From the PR 3 review:** a refusal says why for the event's status (`eventNotEditableReason`: an ended event "has ended", a draft "isn't open yet"), and admin and door pages show a status notice for a draft or ended event so nothing looks changeable and then fails. The sign-in page shows its form to a signed-in person who followed a guest's code with no event (`lib/login-redirect.ts`), so someone signed in to a different event can sign in as another account instead of being bounced back to the restricted page. `event:create` removes the draft it just made if the owner step fails.
 - **Left for later:** the card's design and venue text are still `config/event.ts`'s single design (stage 3 and 4); organisers can't make or publish events themselves (stage 5).
 
@@ -233,7 +236,7 @@ The QR token is unique across the app, so `/check-in/[token]` keeps working with
   - date cells ([components/app/admin/date-cell.tsx](../../components/app/admin/date-cell.tsx); the timezone is passed down as a prop)
   - public headers
 - **The card design stays in `config/event.ts` as `accessCard`** for now. It is event #1's design, and stage 4 turns it into design #1 in the library. Test events made in this stage will print event #1's venue text. That's acceptable until stage 3.
-- **Email switch:** `deliverAutomatically` in [lib/invitations.ts](../../lib/invitations.ts) skips sending when `guest.createdByAdmin || !event.emailEnabled`. Manual **Send access card** is hidden when email is off. Bulk "download all cards" is stage 3 work.
+- **Email switch:** `deliverAutomatically` in [lib/invitations.ts](../../lib/invitations.ts) skips sending when `guest.createdByManager || !event.emailEnabled`. Manual **Send access card** is hidden when email is off. Bulk "download all cards" is stage 3 work.
 - **Locks are per event:**
   - `seating:${hostId}` is fine as it is, because host ids are unique across the app.
   - `'hosts'` → `hosts:${eventId}`.
