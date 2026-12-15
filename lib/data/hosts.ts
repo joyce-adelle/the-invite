@@ -40,6 +40,20 @@ export function getPublicHost(eventId: string, slug: string): Promise<PublicHost
   return prisma.host.findFirst({ where: { eventId, slug, acceptingRequests: true }, select: publicFields });
 }
 
+/**
+ * For saving a public request: the host behind an address, with its id, if it
+ * is taking requests. Server code only; pages get `getPublicHost`.
+ */
+export function getRequestableHost(
+  eventId: string,
+  slug: string,
+): Promise<(PublicHost & { id: string }) | null> {
+  return prisma.host.findFirst({
+    where: { eventId, slug, acceptingRequests: true },
+    select: { ...publicFields, id: true },
+  });
+}
+
 /** A host's name, hidden or not: what an access card prints under "Guest Type". */
 export async function getHostName(eventId: string, id: string): Promise<string | null> {
   return (await prisma.host.findUnique({ where: { eventId_id: { eventId, id } }, select: { name: true } }))?.name ?? null;

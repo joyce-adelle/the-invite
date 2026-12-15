@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createGuestRequest } from "@/lib/data/guests";
-import { getPublicHost } from "@/lib/data/hosts";
+import { getRequestableHost } from "@/lib/data/hosts";
 import { isGuestError } from "@/lib/data/errors";
 import { parseInvitationRequest } from "@/lib/validation/invitation";
 import type { InvitationRequestState } from "@/types/invitation";
@@ -21,27 +21,28 @@ export type RequestOutcome =
    * name is already registered, which looks the same whatever that guest's
    * status, so nothing about them is revealed.
    */
-  | { goto: { hostId: string; page: "received" | "help" } };
+  | { goto: { hostSlug: string; page: "received" | "help" } };
 
-export async function handleInvitationRequest(formData: FormData): Promise<RequestOutcome> {
+/** A request to one of this event's hosts. The event must come from the server, never the form. */
+export async function handleInvitationRequest(eventId: string, formData: FormData): Promise<RequestOutcome> {
   const parsed = parseInvitationRequest({
     name: formData.get("name"),
     email: formData.get("email"),
   });
   if (!parsed.success) return { state: { status: "error", fieldErrors: parsed.fieldErrors } };
 
-  // The id comes from the browser, so treat it as untrusted: it must match a
-  // configured host exactly.
-  const hostId = formData.get("hostId");
+  // The host's address comes from the browser, so treat it as untrusted: it
+  // must match one of this event's hosts exactly.
+  const hostSlug = formData.get("hostSlug");
   const host =
-    typeof hostId === "string" && hostId.length <= 64 ? await getPublicHost(hostId) : null;
+    typeof hostSlug === "string" && hostSlug.length <= 64 ? await getRequestableHost(eventId, hostSlug) : null;
   if (!host) return { state: { status: "error", message: UNKNOWN_HOST } };
 
   try {
-    await createGuestRequest({ ...parsed.data, invitedBy: host.id });
-    return { goto: { hostId: host.id, page: "received" } };
+    await createGuestRequest(eventId, { ...parsed.data, invitedBy: host.id });
+    return { goto: { hostSlug: host.slug, page: "received" } };
   } catch (error) {
-    if (isGuestError(error, "DUPLICATE_NAME")) return { goto: { hostId: host.id, page: "help" } };
+    if (isGuestError(error, "DUPLICATE_NAME")) return { goto: { hostSlug: host.slug, page: "help" } };
     if (isGuestError(error, "HOST_FULL")) return { state: { status: "error", hostFull: true } };
     if (isGuestError(error, "UNKNOWN_HOST")) return { state: { status: "error", message: UNKNOWN_HOST } };
     console.error("Invitation request failed", error);

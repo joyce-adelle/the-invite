@@ -277,7 +277,7 @@ export async function createAccessCardPdf(card: AccessCardDetails): Promise<Uint
 /** The name of the host who invited the guest. Throws if the host can't be found. */
 async function hostNameOf(guest: Guest): Promise<string> {
   // Hidden hosts too: a guest's card names their host whether or not it takes new requests.
-  const hostName = await getHostName(guest.invitedBy);
+  const hostName = await getHostName(guest.eventId, guest.invitedBy);
   if (!hostName) throw new Error(`Guest ${guest.id}'s host "${guest.invitedBy}" no longer exists.`);
   return hostName;
 }
@@ -292,7 +292,7 @@ async function checkInUrlOf(guest: Guest): Promise<string> {
   if (guest.status !== GuestStatus.APPROVED || guest.tableNumber === null) {
     throw new Error(`Guest ${guest.id} isn't approved with a table, so has no access card.`);
   }
-  return checkInUrl(guest.checkInToken ?? (await ensureCheckInToken(guest.id)));
+  return checkInUrl(guest.checkInToken ?? (await ensureCheckInToken(guest.eventId, guest.id)));
 }
 
 /** The card for a guest, naming the host who invited them. Throws if the host can't be found. */
