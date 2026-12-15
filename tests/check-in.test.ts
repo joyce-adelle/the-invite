@@ -40,6 +40,7 @@ import {
 } from "@/lib/data/guests";
 import { approveInvitation, resendAccessCard } from "@/lib/invitations";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 import { attendanceOf } from "@/lib/utils";
 import {
   checkInToFlag,
@@ -51,13 +52,16 @@ import { readCard } from "./pdf-helpers";
 import type { Guest } from "@/types/guest";
 
 // The check-in token's life and the check-in itself, against a real database:
-// own host (id "test-checkin", table numbers 9501+), removed afterwards, so
-// only against a local database.
+// own event with one host ("test-checkin"), removed afterwards, so only
+// against a local database.
 const url = process.env.DATABASE_URL ?? "";
 const isLocal =
   /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
 
 const HOST_ID = "test-checkin";
+const EVENT_SLUG = "test-check-in";
+let EVENT = "";
+
 
 // Admins are real user rows, because a check-in points at one. Each has a
 // username shown on the page ("TestAdmin_a") and an id stored on the guest.
@@ -81,15 +85,15 @@ const ok = async () => ({ id: "test-email-id" });
 let counter = 0;
 const pending = () => {
   counter += 1;
-  return createGuest({
+  return createGuest(EVENT, {
     name: `Zzcheckin Guest ${counter}`,
     email: `checkin${counter}@check-in-test.invalid`,
     invitedBy: HOST_ID,
   });
 };
 const approved = async () =>
-  (await approveInvitation((await pending()).id, ok)).guest;
-const fresh = async (id: string) => (await getGuest(id))!;
+  (await approveInvitation(EVENT, (await pending()).id, ok)).guest;
+const fresh = async (id: string) => (await getGuest(EVENT, id))!;
 const tokenOf = async (id: string) => (await fresh(id)).checkInToken!;
 
 /** The address in the QR picture on a card PDF, as a camera would read it. */
@@ -119,18 +123,19 @@ describe(
   { skip: !isLocal && "DATABASE_URL is not a local database" },
   () => {
     const removeFixtures = async () => {
-      await prisma.guest.deleteMany({ where: { invitedBy: HOST_ID } });
+      await deleteTestEvent(EVENT_SLUG);
       await removeAdmins(); // after the guests: a check-in holds its admin in place
-      await prisma.table.deleteMany({ where: { hostId: HOST_ID } });
-      await prisma.host.deleteMany({ where: { id: HOST_ID } });
     };
 
     before(async () => {
       await removeFixtures();
+      EVENT = (await createTestEvent(EVENT_SLUG)).id;
       await makeAdmins();
       await prisma.host.create({
         data: {
           id: HOST_ID,
+          eventId: EVENT,
+          slug: HOST_ID,
           name: "Check-in Family",
           capacity: 40,
           tables: {
@@ -161,7 +166,7 @@ describe(
         const guest = await pending();
         assert.equal(guest.checkInToken, null);
 
-        const { guest: seated } = await approveInvitation(guest.id, ok);
+        const { guest: seated } = await approveInvitation(EVENT, guest.id, ok);
         assert.match(seated.checkInToken!, CHECK_IN_TOKEN_PATTERN);
         assert.equal(await tokenOf(guest.id), seated.checkInToken);
       });
@@ -202,25 +207,25 @@ describe(
 
       it("stays the same when the guest is approved again after a cancellation", async () => {
         const guest = await approved();
-        await cancelGuest(guest.id);
-        const { guest: again } = await approveInvitation(guest.id, ok);
+        await cancelGuest(EVENT, guest.id);
+        const { guest: again } = await approveInvitation(EVENT, guest.id, ok);
         assert.equal(again.checkInToken, guest.checkInToken);
       });
 
       it("stays the same when the card is resent, many times", async () => {
         const guest = await approved();
-        for (let i = 0; i < 3; i++) await resendAccessCard(guest.id, ok);
+        for (let i = 0; i < 3; i++) await resendAccessCard(EVENT, guest.id, ok);
         assert.equal(await tokenOf(guest.id), guest.checkInToken);
       });
 
       it("stays the same when the table changes, while the card shows the new table", async () => {
         const guest = await approved();
         assert.equal(guest.tableNumber, 9501);
-        await updateGuestTable(guest.id, 9503);
+        await updateGuestTable(EVENT, guest.id, 9503);
         assert.equal(await tokenOf(guest.id), guest.checkInToken);
 
         const mailer = fakeEmailClient();
-        await resendAccessCard(guest.id, (g: Guest) =>
+        await resendAccessCard(EVENT, guest.id, (g: Guest) =>
           sendAccessCard(g, { client: mailer.client }),
         );
         const [pdf, qr] = mailer.calls[0].payload.attachments!;
@@ -240,8 +245,8 @@ describe(
         const send = (g: Guest) => sendAccessCard(g, { client: mailer.client });
 
         await send(guest);
-        await resendAccessCard(guest.id, send);
-        await resendAccessCard(guest.id, send);
+        await resendAccessCard(EVENT, guest.id, send);
+        await resendAccessCard(EVENT, guest.id, send);
 
         assert.equal(mailer.calls.length, 3);
         for (const { payload } of mailer.calls) {
@@ -262,11 +267,11 @@ describe(
 
         const mailer = fakeEmailClient();
         const send = (g: Guest) => sendAccessCard(g, { client: mailer.client });
-        await resendAccessCard(guest.id, send);
+        await resendAccessCard(EVENT, guest.id, send);
         const made = await tokenOf(guest.id);
         assert.match(made, CHECK_IN_TOKEN_PATTERN);
 
-        await resendAccessCard(guest.id, send);
+        await resendAccessCard(EVENT, guest.id, send);
         assert.equal(await tokenOf(guest.id), made);
         assert.equal(
           scanPng(mailer.calls[1].payload.attachments![1].content),
@@ -281,7 +286,7 @@ describe(
           data: { checkInToken: null },
         });
         const tokens = await Promise.all(
-          Array.from({ length: 15 }, () => ensureCheckInToken(guest.id)),
+          Array.from({ length: 15 }, () => ensureCheckInToken(EVENT, guest.id)),
         );
         assert.equal(new Set(tokens).size, 1);
         assert.equal(await tokenOf(guest.id), tokens[0]);
@@ -289,7 +294,7 @@ describe(
 
       it("isn't made for a guest who isn't approved", async () => {
         const guest = await pending();
-        await assert.rejects(ensureCheckInToken(guest.id), (error) =>
+        await assert.rejects(ensureCheckInToken(EVENT, guest.id), (error) =>
           isGuestError(error, "INVALID_STATUS"),
         );
         assert.equal((await fresh(guest.id)).checkInToken, null);
@@ -297,7 +302,7 @@ describe(
 
       it("is left out of the admin guest list that goes to the browser", async () => {
         await approved();
-        const { guests } = await getAdminGuests(
+        const { guests } = await getAdminGuests(EVENT,
           { status: "APPROVED", invitedBy: HOST_ID },
           { page: 1, pageSize: 20 },
         );
@@ -314,7 +319,7 @@ describe(
         assert.equal(guest.checkedInBy, null);
 
         const before = Date.now();
-        const result = await checkInGuest(
+        const result = await checkInGuest(EVENT,
           guest.checkInToken!,
           adminId("one"),
         );
@@ -338,7 +343,7 @@ describe(
 
       it("shows the admin the guest's name, table, host and status, and nothing private", async () => {
         const guest = await approved();
-        const result = await checkInGuest(guest.checkInToken!, adminId("a"));
+        const result = await checkInGuest(EVENT, guest.checkInToken!, adminId("a"));
         assert.ok("guest" in result);
         assert.deepEqual(Object.keys(result.guest).sort(), [
           "checkedInAt",
@@ -356,7 +361,7 @@ describe(
 
       it("only reads, when asked to view, and changes nothing", async () => {
         const guest = await approved();
-        const view = await getCheckInView(guest.checkInToken!);
+        const view = await getCheckInView(EVENT, guest.checkInToken!);
         assert.equal(view?.name, guest.name);
         assert.equal(view?.checkedInAt, null);
         assert.equal(
@@ -373,13 +378,13 @@ describe(
 
       it("lets a guest in only once, and keeps the first check-in's details", async () => {
         const guest = await approved();
-        const first = await checkInGuest(
+        const first = await checkInGuest(EVENT,
           guest.checkInToken!,
           adminId("first"),
         );
         const stored = await fresh(guest.id);
 
-        const second = await checkInGuest(
+        const second = await checkInGuest(EVENT,
           guest.checkInToken!,
           adminId("second"),
         );
@@ -407,7 +412,7 @@ describe(
           (_, i) => adminId(i),
         );
         const results = await Promise.all(
-          admins.map((admin) => checkInGuest(guest.checkInToken!, admin)),
+          admins.map((admin) => checkInGuest(EVENT, guest.checkInToken!, admin)),
         );
 
         const winners = results.filter((r) => r.outcome === "checked-in");
@@ -438,8 +443,8 @@ describe(
 
       it("never checks in a pending, rejected or cancelled invitation", async () => {
         const waiting = await pending();
-        const rejected = await rejectGuest((await pending()).id);
-        const cancelled = await cancelGuest((await approved()).id);
+        const rejected = await rejectGuest(EVENT, (await pending()).id);
+        const cancelled = await cancelGuest(EVENT, (await approved()).id);
 
         // A pending or rejected guest has no QR code at all; give them one anyway to prove status is what blocks.
         for (const guest of [waiting, rejected]) {
@@ -452,7 +457,7 @@ describe(
         }
         for (const guest of [waiting, rejected, cancelled]) {
           const token = await tokenOf(guest.id);
-          const result = await checkInGuest(token, adminId("a"));
+          const result = await checkInGuest(EVENT, token, adminId("a"));
           assert.equal(result.outcome, "not-eligible", guest.status);
           assert.ok("guest" in result && result.guest.status === guest.status);
           const stored = await fresh(guest.id);
@@ -464,17 +469,17 @@ describe(
       it("refuses a cancelled guest even though their original QR code still scans", async () => {
         const guest = await approved();
         assert.equal(
-          (await getCheckInView(guest.checkInToken!))?.status,
+          (await getCheckInView(EVENT, guest.checkInToken!))?.status,
           "APPROVED",
         );
-        await cancelGuest(guest.id);
+        await cancelGuest(EVENT, guest.id);
 
         assert.equal(
-          (await getCheckInView(guest.checkInToken!))?.status,
+          (await getCheckInView(EVENT, guest.checkInToken!))?.status,
           "CANCELLED",
         );
         assert.equal(
-          (await checkInGuest(guest.checkInToken!, adminId("a"))).outcome,
+          (await checkInGuest(EVENT, guest.checkInToken!, adminId("a"))).outcome,
           "not-eligible",
         );
         assert.equal((await fresh(guest.id)).checkedInAt, null);
@@ -482,20 +487,20 @@ describe(
 
       it("lets a cancelled guest back in once approved again, with the same code", async () => {
         const guest = await approved();
-        await cancelGuest(guest.id);
-        await approveInvitation(guest.id, ok);
+        await cancelGuest(EVENT, guest.id);
+        await approveInvitation(EVENT, guest.id, ok);
         assert.equal(
-          (await checkInGuest(guest.checkInToken!, adminId("a"))).outcome,
+          (await checkInGuest(EVENT, guest.checkInToken!, adminId("a"))).outcome,
           "checked-in",
         );
       });
 
       it("keeps the record of a guest who checked in and was cancelled afterwards, and still refuses them", async () => {
         const guest = await approved();
-        await checkInGuest(guest.checkInToken!, adminId("a"));
-        await cancelGuest(guest.id);
+        await checkInGuest(EVENT, guest.checkInToken!, adminId("a"));
+        await cancelGuest(EVENT, guest.id);
 
-        const result = await checkInGuest(guest.checkInToken!, adminId("b"));
+        const result = await checkInGuest(EVENT, guest.checkInToken!, adminId("b"));
         assert.equal(result.outcome, "not-eligible");
         assert.ok("guest" in result);
         assert.equal(
@@ -515,11 +520,11 @@ describe(
           "A".repeat(500),
         ]) {
           assert.deepEqual(
-            await checkInGuest(token, adminId("a")),
+            await checkInGuest(EVENT, token, adminId("a")),
             { outcome: "not-found" },
             token,
           );
-          assert.equal(await getCheckInView(token), null, token);
+          assert.equal(await getCheckInView(EVENT, token), null, token);
         }
         assert.equal(
           await prisma.guest.count({
@@ -531,7 +536,7 @@ describe(
 
       it("keeps the record of who let a guest in: an admin with check-ins can't be deleted", async () => {
         const guest = await approved();
-        await checkInGuest(guest.checkInToken!, adminId("a"));
+        await checkInGuest(EVENT, guest.checkInToken!, adminId("a"));
 
         await assert.rejects(
           prisma.user.delete({ where: { id: adminId("a") } }),
@@ -548,7 +553,7 @@ describe(
 
       it("won't record a check-in with no admin named", async () => {
         const guest = await approved();
-        await assert.rejects(checkInGuest(guest.checkInToken!, "   "));
+        await assert.rejects(checkInGuest(EVENT, guest.checkInToken!, "   "));
         assert.equal((await fresh(guest.id)).checkedInAt, null);
       });
 
@@ -589,15 +594,15 @@ describe(
 
     describe("attendance numbers and the check-in filter", () => {
       it("counts approved and checked-in guests from the database, event-wide", async () => {
-        const before = (await getDashboardCounts()).attendance;
+        const before = (await getDashboardCounts(EVENT)).attendance;
         const guests = await Promise.all(Array.from({ length: 5 }, approved));
         await pending(); // pending guests count towards nothing
-        await checkInGuest(guests[0].checkInToken!, adminId("a"));
-        await checkInGuest(guests[1].checkInToken!, adminId("a"));
-        await checkInGuest(guests[1].checkInToken!, adminId("a")); // a repeat adds nothing
-        await cancelGuest(guests[2].id); // no longer approved
+        await checkInGuest(EVENT, guests[0].checkInToken!, adminId("a"));
+        await checkInGuest(EVENT, guests[1].checkInToken!, adminId("a"));
+        await checkInGuest(EVENT, guests[1].checkInToken!, adminId("a")); // a repeat adds nothing
+        await cancelGuest(EVENT, guests[2].id); // no longer approved
 
-        const now = (await getDashboardCounts()).attendance;
+        const now = (await getDashboardCounts(EVENT)).attendance;
         assert.equal(now.approved - before.approved, 4);
         assert.equal(now.checkedIn - before.checkedIn, 2);
         assert.equal(now.notCheckedIn - before.notCheckedIn, 2);
@@ -605,11 +610,11 @@ describe(
       });
 
       it("doesn't count a cancelled guest who had checked in", async () => {
-        const before = (await getDashboardCounts()).attendance;
+        const before = (await getDashboardCounts(EVENT)).attendance;
         const guest = await approved();
-        await checkInGuest(guest.checkInToken!, adminId("a"));
-        await cancelGuest(guest.id);
-        const now = (await getDashboardCounts()).attendance;
+        await checkInGuest(EVENT, guest.checkInToken!, adminId("a"));
+        await cancelGuest(EVENT, guest.id);
+        const now = (await getDashboardCounts(EVENT)).attendance;
         assert.equal(now.approved, before.approved);
         assert.equal(now.checkedIn, before.checkedIn);
       });
@@ -638,12 +643,12 @@ describe(
 
       it("lists checked-in and not-yet-checked-in guests separately", async () => {
         const guests = await Promise.all(Array.from({ length: 4 }, approved));
-        await checkInGuest(guests[0].checkInToken!, adminId("a"));
-        await checkInGuest(guests[3].checkInToken!, adminId("b"));
+        await checkInGuest(EVENT, guests[0].checkInToken!, adminId("a"));
+        await checkInGuest(EVENT, guests[3].checkInToken!, adminId("b"));
 
         const list = async (checkedIn?: boolean) =>
           (
-            await getAdminGuests(
+            await getAdminGuests(EVENT,
               { status: "APPROVED", invitedBy: HOST_ID, checkedIn },
               { page: 1, pageSize: 50 },
             )
@@ -663,8 +668,8 @@ describe(
       it("pages the filtered list with the right totals", async () => {
         const guests = await Promise.all(Array.from({ length: 5 }, approved));
         for (const guest of guests.slice(0, 3))
-          await checkInGuest(guest.checkInToken!, adminId("a"));
-        const page = await getAdminGuests(
+          await checkInGuest(EVENT, guest.checkInToken!, adminId("a"));
+        const page = await getAdminGuests(EVENT,
           { status: "APPROVED", invitedBy: HOST_ID, checkedIn: true },
           { page: 1, pageSize: 2 },
         );

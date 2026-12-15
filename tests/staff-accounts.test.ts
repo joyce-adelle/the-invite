@@ -26,6 +26,7 @@ import { checkInGuest } from "@/lib/data/check-in";
 import { createGuest } from "@/lib/data/guests";
 import { approveInvitation } from "@/lib/invitations";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 import { canCheckIn, homeFor, isAdmin, isSuperAdmin, ROLE } from "@/lib/roles";
 import {
   parseNewAccount,
@@ -47,6 +48,9 @@ const listAdminUsers = () => listStaffAccounts("admins");
 const url = process.env.DATABASE_URL ?? "";
 const isLocal =
   /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+
+const EVENT_SLUG = "test-staff-accounts";
+let EVENT = "";
 
 const ADMIN = { username: "tcu_admin", password: "admin password 1" };
 const PASSWORD = "door password 1";
@@ -113,11 +117,12 @@ describe(
 
     before(async () => {
       await clean();
-      await prisma.table.deleteMany({ where: { hostId: HOST_ID } });
-      await prisma.host.deleteMany({ where: { id: HOST_ID } });
+      EVENT = (await createTestEvent(EVENT_SLUG)).id;
       await prisma.host.create({
         data: {
           id: HOST_ID,
+          eventId: EVENT,
+          slug: HOST_ID,
           name: "Door Family",
           capacity: 10,
           tables: { create: [{ number: 9601, capacity: 10 }] },
@@ -138,8 +143,7 @@ describe(
     });
     after(async () => {
       await clean();
-      await prisma.table.deleteMany({ where: { hostId: HOST_ID } });
-      await prisma.host.deleteMany({ where: { id: HOST_ID } });
+      await deleteTestEvent(EVENT_SLUG);
       await prisma.$disconnect();
     });
 
@@ -393,9 +397,9 @@ describe(
 
       it("can check a guest in, and is recorded as the one who did", async () => {
         const guest = (
-          await approveInvitation(
+          await approveInvitation(EVENT,
             (
-              await createGuest({
+              await createGuest(EVENT, {
                 name: "Door Guest",
                 email: "door@tcu.invalid",
                 invitedBy: HOST_ID,
@@ -405,7 +409,7 @@ describe(
           )
         ).guest;
         const session = (await sessionOf(door))!;
-        const result = await checkInGuest(guest.checkInToken!, session.user.id);
+        const result = await checkInGuest(EVENT, guest.checkInToken!, session.user.id);
         assert.equal(result.outcome, "checked-in");
         assert.ok("guest" in result);
         assert.equal(result.guest.checkedInBy, "tcu_door", "shown by username");

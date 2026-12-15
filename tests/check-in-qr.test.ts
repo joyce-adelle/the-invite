@@ -27,6 +27,7 @@ import {
   safeReturnPath,
 } from "@/lib/check-in/check-in";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 import type { Guest } from "@/types/guest";
 import { fakeEmailClient } from "./fake-email";
 import { contentStreams, readCard } from "./pdf-helpers";
@@ -372,6 +373,7 @@ describe("the QR code on the card", () => {
 describe("the QR code in the email", () => {
   const guest = (overrides: Partial<Guest> = {}): Guest => ({
     id: "00000000-0000-4000-8000-000000000010",
+    eventId: EVENT,
     name: "Ada Lovelace",
     normalizedName: "adalovelace",
     email: "ada@example.com",
@@ -390,15 +392,18 @@ describe("the QR code in the email", () => {
     ...overrides,
   });
 
-  // The email names the guest's host, which comes from the database: a temporary one, removed afterwards.
+  // The email names the guest's host, which comes from the database: a temporary
+  // event and host, removed afterwards.
+  const EVENT_SLUG = "test-check-in-qr";
+  let EVENT = "";
   before(async () => {
-    await prisma.host.deleteMany({ where: { id: "test-qr" } });
+    EVENT = (await createTestEvent(EVENT_SLUG)).id;
     await prisma.host.create({
-      data: { id: "test-qr", name: "QR Family", capacity: 5 },
+      data: { id: "test-qr", eventId: EVENT, slug: "test-qr", name: "QR Family", capacity: 5 },
     });
   });
   after(async () => {
-    await prisma.host.deleteMany({ where: { id: "test-qr" } });
+    await deleteTestEvent(EVENT_SLUG);
     await prisma.$disconnect();
   });
 
