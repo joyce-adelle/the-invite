@@ -17,7 +17,7 @@ npm install                   # also generates the Prisma client
 cp .env.example .env.local    # then fill in the values
 docker compose up -d          # local Postgres on localhost:5433
 npm run db:migrate            # apply migrations (prisma migrate dev)
-npm run db:seed               # create the hosts and tables, and the super admin from ADMIN_USERNAME / ADMIN_PASSWORD
+npm run db:seed               # create two demo events with hosts and tables, and the super admin from ADMIN_USERNAME / ADMIN_PASSWORD
 npm run dev
 ```
 
@@ -29,8 +29,9 @@ All environment variables are server-only. See [.env.example](.env.example) for 
 - Local data persists in the `pgdata` Docker volume across restarts. `docker compose down -v` deletes it.
 - **Schema changes:** edit [prisma/schema.prisma](prisma/schema.prisma), then run `npm run db:migrate -- --name <change>` and commit the new folder in `prisma/migrations/`.
 - **Super admins and admins** are rows in the `users` table. Super admins (`super_admin`) are made only by the seed ([lib/admin-account.ts](lib/admin-account.ts)): `npm run db:seed:admin` makes the `ADMIN_USERNAME` account one (promoting an existing ordinary admin, re-enabling a disabled one, or setting a new password), without touching hosts. There can be more than one. Only a super admin can change table settings, manage hosts (`/admin/hosts`) and add, disable or reset admins; nobody can disable, reset or demote a super admin from the app. Ordinary admins (`admin`) run the event: guests, cards, check-in, help requests and check-in users. **After deploying the migration that adds the role, run `npm run db:seed:admin` once**, or nobody can manage hosts.
-- **Hosts and tables (development)** come from [prisma/seed.ts](prisma/seed.ts): placeholder hosts, all digital. Edit the list and re-run `npm run db:seed`: it updates in place and never deletes, because guests reference hosts and tables. Don't change a host's `id` once guests exist.
-- **Production:** run `npm run db:deploy` (`prisma migrate deploy`) against the hosted database, then `npm run db:seed:prod` ([prisma/seed-prod.ts](prisma/seed-prod.ts)) with `DATABASE_URL` pointing at it. That seeds the real hosts and tables from the access-card sheet ([prisma/prod-hosts.ts](prisma/prod-hosts.ts)) and the super admin. On its own it is a dry run that checks the data and prints the plan; add `--apply` to write. It refuses to run if the sheet doesn't add up (800 guests, tables 1–80 each given once, every host's tables matching its guests and its physical/digital split), and refuses, before writing anything, to move a table where approved guests are seated. Re-running keeps any card type an admin changed in the app (`--reset-card-types` restores the sheet's), and only removes hosts that aren't in the sheet when asked (`--remove-unlisted-hosts`, and only if they have no guests or tables). If your provider gives you a pooled connection string (e.g. Supabase's transaction pooler), run migrations with its direct or session connection string.
+- **Events.** Every host, table, guest, help request and door count belongs to one event (`events`), and the foreign keys between them include `event_id`, so the database refuses links across events. Table numbers and guest names are unique within an event. The plan is [docs/plans/stage-2-multi-event.md](docs/plans/stage-2-multi-event.md); until event addresses arrive, the app works on the oldest event (`getCurrentEvent` in [lib/data/events.ts](lib/data/events.ts)).
+- **Development data** comes from [prisma/seed.ts](prisma/seed.ts): two published demo events that share host names, table numbers and a guest's name, so local work always exercises keeping events apart. Re-run `npm run db:seed` after editing it: it updates in place and never deletes, because guests reference hosts and tables. Don't change a host's `slug` once guests exist.
+- **Production:** back the database up, then run `npm run db:deploy` (`prisma migrate deploy`) against it. The `events` migration turns the data already there into event #1 (`iya-opeke-80`, archived). Rehearse it on a restored copy first. If your provider gives you a pooled connection string (e.g. Supabase's transaction pooler), run migrations with its direct or session connection string.
 - Some constraints live only in the migration SQL because Prisma's schema language can't express them: normalised emails, approved guests must have a table, and capacities must be positive.
 
 ### Resend
@@ -54,7 +55,8 @@ Transient problems (rate limiting, Resend outages, network errors) are retried u
 | --- | --- |
 | [config/event.ts](config/event.ts) | Event name and access-card overlay settings |
 | [prisma/schema.prisma](prisma/schema.prisma) | Database schema (hosts, tables, guests); migrations in [prisma/migrations/](prisma/migrations/) |
-| [prisma/seed.ts](prisma/seed.ts) | The hosts and their tables (dummy values for now) |
+| [prisma/seed.ts](prisma/seed.ts) | Development data: two demo events with hosts and tables |
+| [lib/data/events.ts](lib/data/events.ts) | Reading and creating events |
 | [lib/data/hosts.ts](lib/data/hosts.ts) | Server-only host reads (`getHosts`, `getHost`) with their tables |
 | [lib/data/guests.ts](lib/data/guests.ts) | Server-only guest data access: requests, approve/reject/cancel, tables, card status, dashboard counts |
 | [lib/data/errors.ts](lib/data/errors.ts) | `GuestError` with a `code` for expected failures (host full, table full, …) |
@@ -126,7 +128,7 @@ Every approved guest's card carries a QR code in the bottom-right corner of page
 
 Super admins manage hosts at **Hosts** in the admin header (ordinary admins don't see it, and are sent back to the dashboard) (`/admin/hosts`, [lib/data/host-admin.ts](lib/data/host-admin.ts)):
 
-- **Table settings:** how many tables the event has (numbered from 1) and seats per table, stored in the database (`EventSettings`) and set by both seeds (80 × 10). More tables appear unassigned and digital. Fewer is refused while a table above the new number belongs to a host or has ever had a guest; fewer seats is refused while a table has more approved guests than that.
+- **Table settings:** how many tables the event has (numbered from 1) and seats per table, stored on the event (`Event.maxTables`, `Event.seatsPerTable`). More tables appear unassigned and digital. Fewer is refused while a table above the new number belongs to a host or has ever had a guest; fewer seats is refused while a table has more approved guests than that.
 - **Hosts:** add one (its web address, `/invite/<id>`, is made from the name and never changes), rename it (cards made afterwards show the new name), hide it from the public page (its link stops taking requests; its guests, cards, tables and check-ins are kept, and admins can still add guests), or delete it (only with no guests at all and no tables).
 - **Tables:** give a free table to a host, move a table between hosts, give one up (unassigned), and switch it between physical and digital. A host's guest count is always its tables' seats added up, recalculated with every change. A table where approved guests are seated never moves or becomes physical: move the guests to another table first (Change table on the dashboard).
 - **Each host's page** shows its guests (capacity, physical seats, digital places left, approved, pending, checked in, rejected and cancelled), its tables with who's seated, and a link to its guests on the dashboard.
@@ -134,7 +136,7 @@ Super admins manage hosts at **Hosts** in the admin header (ordinary admins don'
 
 ## Physical and digital cards
 
-Every table is either **physical** (the host hands out printed cards, which have no QR code) or **digital** (guests request online and are emailed a card with a QR code). It's `Table.cardType`, set by the production seed from the sheet.
+Every table is either **physical** (the host hands out printed cards, which have no QR code) or **digital** (guests request online and are emailed a card with a QR code). It's `Table.cardType`.
 
 - **Physical seats are taken.** A physical table counts as full: approval and table changes only ever seat guests at digital tables, and a host's places for approvals are its guest count minus its physical seats ([lib/utils.ts](lib/utils.ts) `hostOccupancy`).
 - **Requests stay open.** The public page still lists every host, and requests are measured against everyone the host may bring, physical cards included, so a host whose tables are all physical still takes requests. The admin decides at approval: the error says there's no digital seat and what to do, which is to move the guest to another host (Edit details), or make one of the host's tables digital.

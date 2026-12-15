@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import { AccessCardType, GuestStatus, Prisma, type PrismaClient } from "@/lib/generated/prisma/client";
+import { EVENT_SEATS_LIMIT, EVENT_TABLES_LIMIT } from "@/lib/data/events";
 import { physicalArrivalsAt } from "@/lib/data/physical-check-in";
 import { prisma } from "@/lib/prisma";
 
@@ -36,8 +37,8 @@ export class HostAdminError extends Error {
 
 export const HOST_NAME_MIN = 2;
 export const HOST_NAME_MAX = 60;
-export const MAX_TABLES_LIMIT = 500;
-export const SEATS_LIMIT = 50;
+export const MAX_TABLES_LIMIT = EVENT_TABLES_LIMIT;
+export const SEATS_LIMIT = EVENT_SEATS_LIMIT;
 
 export type EventSettings = { maxTables: number; seatsPerTable: number };
 

@@ -31,3 +31,63 @@ export const getCurrentEvent = cache(async (): Promise<Event> => {
   if (!event) throw new Error("There are no events yet. Run `npm run db:seed` to create one.");
   return event;
 });
+
+// --- Creating events ---
+
+export const EVENT_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const EVENT_SLUG_MAX = 60;
+export const EVENT_TABLES_LIMIT = 500;
+export const EVENT_SEATS_LIMIT = 50;
+
+export type NewEvent = {
+  slug: string;
+  name: string;
+  timeZone: string;
+  maxTables: number;
+  seatsPerTable: number;
+  status?: Event["status"];
+  emailEnabled?: boolean;
+};
+
+function checkNewEvent(input: NewEvent): string | null {
+  if (!EVENT_SLUG_PATTERN.test(input.slug) || input.slug.length > EVENT_SLUG_MAX) {
+    return `An event's address needs lowercase letters, digits and single hyphens, at most ${EVENT_SLUG_MAX} characters.`;
+  }
+  if (!input.name.trim()) return "An event needs a name.";
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: input.timeZone });
+  } catch {
+    return `"${input.timeZone}" isn't a time zone. Use one like "Africa/Lagos".`;
+  }
+  if (!Number.isInteger(input.maxTables) || input.maxTables < 1 || input.maxTables > EVENT_TABLES_LIMIT) {
+    return `The number of tables must be a whole number from 1 to ${EVENT_TABLES_LIMIT}.`;
+  }
+  if (!Number.isInteger(input.seatsPerTable) || input.seatsPerTable < 1 || input.seatsPerTable > EVENT_SEATS_LIMIT) {
+    return `Seats per table must be a whole number from 1 to ${EVENT_SEATS_LIMIT}.`;
+  }
+  return null;
+}
+
+/**
+ * A new event (DRAFT unless told otherwise) with its tables 1 to maxTables,
+ * all unassigned and digital. Throws with a readable message for bad input or
+ * an address that is taken.
+ */
+export async function createEvent(input: NewEvent): Promise<Event> {
+  const problem = checkNewEvent(input);
+  if (problem) throw new Error(problem);
+  if (await prisma.event.findUnique({ where: { slug: input.slug }, select: { id: true } })) {
+    throw new Error(`There's already an event at "${input.slug}".`);
+  }
+  return prisma.$transaction(async (tx) => {
+    const event = await tx.event.create({ data: { ...input, name: input.name.trim() } });
+    await tx.table.createMany({
+      data: Array.from({ length: input.maxTables }, (_, i) => ({
+        eventId: event.id,
+        number: i + 1,
+        capacity: input.seatsPerTable,
+      })),
+    });
+    return event;
+  });
+}
