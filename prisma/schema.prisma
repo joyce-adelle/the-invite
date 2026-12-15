@@ -66,8 +66,38 @@ model Event {
   guests           Guest[]
   supportRequests  InvitationSupportRequest[]
   physicalArrivals PhysicalArrival[]
+  members          EventMember[]
+  /// Username accounts made inside this event (admins and door staff). They belong to it alone.
+  staffAccounts    User[]                     @relation("StaffOfEvent")
 
   @@map("events")
+}
+
+/// What someone may do in one event.
+enum EventRole {
+  /// Runs the event: everything an admin can do, plus hosts, tables and the event's admins.
+  OWNER
+  /// Guests, cards, check-in, help requests and check-in accounts.
+  ADMIN
+  /// Only the check-in pages.
+  CHECK_IN
+}
+
+/// A user's role in an event. A platform super admin needs no row: they are an
+/// owner everywhere (lib/event-access.ts). Staff accounts made inside an event
+/// (User.ownerEventId) can only ever be members of that event (a trigger in the
+/// migration enforces it).
+model EventMember {
+  eventId   String    @map("event_id") @db.Uuid
+  event     Event     @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      EventRole
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([eventId, userId])
+  @@index([userId])
+  @@map("event_members")
 }
 
 model Host {
@@ -185,10 +215,20 @@ model User {
   image            String?
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Platform accounts sign in with a plain username ("admin"). A staff account made inside an
+  /// event is stored as "<event slug>:<name>" ("iya-opeke-80:door1"), so two events can each
+  /// have a "door1". Lowercase; displayUsername is what people see.
   username         String?           @unique
   displayUsername  String?           @map("display_username")
-  /// "admin" or "check_in" (lib/roles.ts). Set by Better Auth's admin plugin; never by the user.
-  role             String            @default("check_in")
+  /// The platform role, never an event role: "super_admin" or "user" (lib/roles.ts). What
+  /// someone may do in an event comes from EventMember. Set by Better Auth's admin plugin;
+  /// never by the user.
+  role             String            @default("user")
+  /// Set on staff accounts made inside an event: they belong to it alone, and only its
+  /// owners and admins manage them. Null for platform accounts and (from stage 5) organisers.
+  ownerEventId     String?           @map("owner_event_id") @db.Uuid
+  ownerEvent       Event?            @relation("StaffOfEvent", fields: [ownerEventId], references: [id], onDelete: Restrict)
+  memberships      EventMember[]
   /// A disabled account: it can't sign in, and its sessions were deleted when it was disabled.
   banned           Boolean           @default(false)
   banReason        String?           @map("ban_reason")
@@ -199,6 +239,7 @@ model User {
   arrivalsRecorded PhysicalArrival[] @relation("RecordedBy")
   arrivalsUndone   PhysicalArrival[] @relation("UndoneBy")
 
+  @@index([ownerEventId])
   @@map("users")
 }
 
