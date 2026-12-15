@@ -1,3 +1,4 @@
+import { routes } from "@/lib/routes";
 import { GuestStatus } from "@/types/guest";
 
 // Dashboard filters live in the URL (?status=…&host=…), so a view can be
@@ -33,6 +34,8 @@ export const CHECK_IN_VIEW_LABELS: Record<CheckInView, string> = {
 };
 
 export type DashboardFilters = {
+  /** The event whose dashboard this is: the address its links are built from. */
+  slug: string;
   status: StatusView;
   host: string | "all";
   /** Always "all" unless the Approved tab is showing. */
@@ -47,6 +50,7 @@ export function checkInToFlag(view: CheckInView): boolean | undefined {
 
 /** Reads untrusted search params; anything unrecognized falls back to the default. */
 export function parseFilters(
+  slug: string,
   params: { [key: string]: string | string[] | undefined },
   hostIds: readonly string[],
 ): DashboardFilters {
@@ -58,6 +62,7 @@ export function parseFilters(
     ? (status as StatusView)
     : DEFAULT_STATUS_VIEW;
   return {
+    slug,
     status: parsedStatus,
     checkIn:
       parsedStatus === "approved" && (CHECK_IN_VIEWS as readonly string[]).includes(checkIn)
@@ -69,7 +74,7 @@ export function parseFilters(
 }
 
 /** Defaults are left out of the URL to keep it short. */
-export function dashboardHref({ status, host, checkIn, page }: DashboardFilters): string {
+export function dashboardHref({ slug, status, host, checkIn, page }: DashboardFilters): string {
   const query = new URLSearchParams();
   if (status !== DEFAULT_STATUS_VIEW) query.set("status", status);
   if (host !== "all") query.set("host", host);
@@ -77,5 +82,5 @@ export function dashboardHref({ status, host, checkIn, page }: DashboardFilters)
   if (status === "approved" && checkIn !== "all") query.set("checkin", checkIn);
   if (page > 1) query.set("page", String(page));
   const search = query.toString();
-  return search ? `/admin?${search}` : "/admin";
+  return search ? `${routes.admin(slug)}?${search}` : routes.admin(slug);
 }

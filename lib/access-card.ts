@@ -6,9 +6,10 @@ import path from "node:path";
 import fontkit, { type Font as ShapingFont } from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
-import { accessCard, event } from "@/config/event";
+import { accessCard } from "@/config/event";
 import { checkInUrl, createCheckInQr } from "@/lib/check-in/check-in";
 import { ensureCheckInToken } from "@/lib/data/check-in";
+import { getEvent } from "@/lib/data/events";
 import { getHostName } from "@/lib/data/hosts";
 import { sendEmail, type EmailClient } from "@/lib/email";
 import { GuestStatus, type Guest } from "@/types/guest";
@@ -333,12 +334,12 @@ const QR_CONTENT_ID = "check-in-qr";
 /**
  * The one email every guest gets
  */
-function cardEmail(guest: Guest, hostName: string) {
-  const subject = `Your access card for ${event.name}`;
+function cardEmail(guest: Guest, hostName: string, eventName: string) {
+  const subject = `Your access card for ${eventName}`;
   const table = `Table ${guest.tableNumber}`;
 
   const greeting = `Dear ${guest.name},`;
-  const welcome = `We are delighted to welcome you to ${event.name}, and so glad you will be celebrating with us.`;
+  const welcome = `We are delighted to welcome you to ${eventName}, and so glad you will be celebrating with us.`;
   const note =
     "Your personal access card is attached to this email as a PDF. Please keep it safe and bring it with you, printed or on your phone, as you will need it at the entrance. Each card admits one guest.";
   const qrNote =
@@ -355,7 +356,7 @@ function cardEmail(guest: Guest, hostName: string) {
     details.map(([label, value]) => `${label}: ${value}`).join("\n"),
     note,
     qrNote,
-    `${closing}\n${event.name}`,
+    `${closing}\n${eventName}`,
   ].join("\n\n");
 
   // Email clients ignore most modern CSS, so this is the classic safe build:
@@ -383,7 +384,7 @@ function cardEmail(guest: Guest, hostName: string) {
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px">
 <tr><td align="center" bgcolor="#660033" style="background-color:#660033;border-radius:10px 10px 0 0;padding:36px 28px 30px">
 <div style="font-family:${sans};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#e3c981">Your access card</div>
-<div style="font-family:${serif};font-size:30px;line-height:38px;color:#ffffff;padding:10px 0 18px">${e(event.name)}</div>
+<div style="font-family:${serif};font-size:30px;line-height:38px;color:#ffffff;padding:10px 0 18px">${e(eventName)}</div>
 <div style="height:2px;width:56px;background-color:#c29b40;line-height:2px;font-size:2px">&nbsp;</div>
 </td></tr>
 <tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:0 0 10px 10px;padding:34px 36px 38px;font-family:${sans};font-size:15px;line-height:25px;color:#2a1a20" align="center">
@@ -401,7 +402,7 @@ function cardEmail(guest: Guest, hostName: string) {
 <p style="margin:0 0 28px;font-size:14px;line-height:23px;color:#6b5e63">${e(note)}</p>
 <div style="height:1px;width:56px;background-color:#e6d6a8;line-height:1px;font-size:1px;margin:0 auto 22px">&nbsp;</div>
 <p style="margin:0 0 4px;color:#6b5e63">${e(closing)}</p>
-<p style="margin:0;font-family:${serif};font-size:18px;color:#660033">${e(event.name)}</p>
+<p style="margin:0;font-family:${serif};font-size:18px;color:#660033">${e(eventName)}</p>
 </td></tr>
 </table>
 </td></tr>
@@ -432,7 +433,9 @@ export async function sendAccessCard(
   const url = await checkInUrlOf(guest);
   const pdf = await createAccessCardPdf({ ...guest, hostName, checkInUrl: url });
   const qr = await createCheckInQr(url);
-  const { subject, text, html } = cardEmail(guest, hostName);
+  const eventName = (await getEvent(guest.eventId))?.name;
+  if (!eventName) throw new Error(`Guest ${guest.id}'s event no longer exists.`);
+  const { subject, text, html } = cardEmail(guest, hostName, eventName);
 
   return sendEmail(
     {

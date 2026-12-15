@@ -9,15 +9,17 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requireOwner } from "@/lib/admin-session";
+import { requireEventRole } from "@/lib/admin-session";
+import { EVENT_ROLE } from "@/lib/roles";
+import { routes } from "@/lib/routes";
 import { getHostsOverview } from "@/lib/data/host-admin";
-import { getCurrentEvent } from "@/lib/data/events";
 import { cn } from "@/lib/utils";
 
-/** Super admins only: every host, its tables and guests, and the tables nobody has yet. */
-export async function HostsOverview() {
-  await requireOwner();
-  const { settings, hosts, unassigned } = await getHostsOverview((await getCurrentEvent()).id);
+/** Owners only: every host, its tables and guests, and the tables nobody has yet. */
+export async function HostsOverview({ params }: { params: PageProps<"/admin/[slug]/hosts">["params"] }) {
+  const { slug } = await params;
+  const { event } = await requireEventRole(slug, EVENT_ROLE.OWNER);
+  const { settings, hosts, unassigned } = await getHostsOverview(event.id);
 
   const assigned = hosts.reduce((sum, h) => sum + h.tables.length, 0);
   const physical = hosts.reduce((sum, h) => sum + h.tables.filter((t) => t.cardType === "PHYSICAL").length, 0);
@@ -36,7 +38,7 @@ export async function HostsOverview() {
         description="Who guests are celebrating with, and the tables each host has. A host's guest count is always its tables × seats per table."
         actions={
           <>
-            <Link href="/admin" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+            <Link href={routes.admin(slug)} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
               <ArrowLeft aria-hidden /> Dashboard
             </Link>
             <TableSettingsButton maxTables={settings.maxTables} seatsPerTable={settings.seatsPerTable} />
@@ -88,7 +90,7 @@ export async function HostsOverview() {
                   return (
                     <TableRow key={host.id}>
                       <TableCell className="pl-4 whitespace-normal">
-                        <Link href={`/admin/hosts/${host.id}`} className="font-medium hover:text-primary hover:underline">
+                        <Link href={routes.adminHost(slug, host.id)} className="font-medium hover:text-primary hover:underline">
                           {host.name}
                         </Link>
                         {!host.acceptingRequests && (
@@ -111,7 +113,7 @@ export async function HostsOverview() {
                       <TableCell className="hidden tabular-nums xl:table-cell">{host.guests.checkedIn}</TableCell>
                       <TableCell className="pr-4 text-right">
                         <Link
-                          href={`/admin/hosts/${host.id}`}
+                          href={routes.adminHost(slug, host.id)}
                           className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
                           aria-label={`Manage ${host.name}`}
                         >

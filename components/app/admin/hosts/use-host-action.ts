@@ -1,5 +1,6 @@
 "use client";
 
+import { useEvent } from "@/components/app/event-context";
 import { useTransition } from "react";
 import { toast } from "sonner";
 
@@ -15,6 +16,7 @@ function isRedirectError(error: unknown): boolean {
  * only after a confirmed success, with the result.
  */
 export function useHostAction() {
+  const { slug } = useEvent();
   const [pending, startTransition] = useTransition();
 
   function run(action: () => Promise<HostActionResult>, onDone?: (result: HostActionResult & { ok: true }) => void) {
@@ -34,5 +36,6 @@ export function useHostAction() {
     });
   }
 
-  return { pending, run };
+  /** The event the actions are for: pass it as their first argument. */
+  return { pending, run, slug };
 }

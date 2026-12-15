@@ -1,34 +1,28 @@
-import HostGrid from "@/components/app/home/host-grid";
-import HostGridSkeleton from "@/components/app/home/host-grid-skeleton";
+import Link from "next/link";
+
 import { PageHeader } from "@/components/common/page-header";
 import { PublicShell } from "@/components/layout/public-shell";
-import { SupportForm } from "@/components/app/invitation/support-form";
-import { Suspense } from "react";
-import { event } from "@/config/event";
+import { buttonVariants } from "@/components/ui/button";
+import { routes } from "@/lib/routes";
+import { cn } from "@/lib/utils";
 
+// There is no list of events here on purpose: an event's invitation pages are
+// reached by the address its organiser shares (/e/<address>), and a draft
+// must stay private until it is published.
 export default function Home() {
   return (
     <PublicShell className="justify-start sm:justify-center">
       <PageHeader
         variant="public"
-        eyebrow="You are invited"
-        title={event.name}
-        description="We would be delighted to welcome you. Please begin by choosing who you are celebrating with."
+        eyebrow="Invitations for your event"
+        title="TheInvite"
+        description="If you were sent an invitation link, please open it from your message. Event staff can sign in below."
       />
-
-      <section aria-labelledby="hosts-heading" className="mt-14">
-        <h2
-          id="hosts-heading"
-          className="text-center text-xs font-medium tracking-[0.25em] text-muted-foreground uppercase"
-        >
-          Who are you celebrating with?
-        </h2>
-        <Suspense fallback={<HostGridSkeleton />}>
-          <HostGrid />
-        </Suspense>
-      </section>
-
-      <SupportForm className="mt-14 border-t pt-8" />
+      <div className="mt-10 flex justify-center">
+        <Link href={routes.login()} className={cn(buttonVariants({ variant: "outline" }))}>
+          Staff sign in
+        </Link>
+      </div>
     </PublicShell>
   );
 }

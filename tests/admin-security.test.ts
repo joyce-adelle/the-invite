@@ -29,30 +29,43 @@ describe("who can use the admin actions", () => {
     assert.ok(names.length >= 8, names.join(", "));
   });
 
-  it("makes every admin action check for a signed-in admin before doing anything", () => {
+  it("makes every admin action take the event's address and check for an admin of it before doing anything", () => {
     for (const name of names) {
       const body = bodyOf(actions, name);
-      const check = body.search(/requireAdmin\(\)|\brun\(/);
-      assert.ok(check >= 0, `${name} checks the admin session (directly or through run())`);
+      assert.match(body.slice(0, body.indexOf("{")), /\bslug: string/, `${name} is given the event's address first`);
+      const check = body.search(/\bgate\(slug\)|\brun\(slug/);
+      assert.ok(check >= 0, `${name} checks access to the event (directly or through run())`);
       // Nothing that reads, writes or sends comes before the check.
       // (Pure checks such as validating an input are fine; reading, writing or awaiting anything is not.)
-      const before = body.slice(0, check);
+      const before = body.slice(body.indexOf("{"), check);
       assert.doesNotMatch(before, /await\s+[A-Za-z]/, `${name} awaits nothing before its check`);
     }
   });
 
-  it("has run() check the session before it validates, reads, writes or sends anything", () => {
+  it("has the gate ask for an admin of the event, and for an event that can still be changed", () => {
+    const gate = bodyOf(actions, "gate");
+    assert.match(gate, /requireEventWrite\(typeof slug === "string" \? slug : "", EVENT_ROLE\.ADMIN\)/);
+    assert.match(gate, /"refused" in result/);
+  });
+
+  it("has run() check access before it validates, reads, writes or sends anything", () => {
     const run = bodyOf(actions, "run");
-    const check = run.indexOf("await requireAdmin()");
+    const check = run.indexOf("await gate(slug)");
     assert.ok(check >= 0);
     for (const later of ["safeParse(", "settle(", "operation("]) {
-      assert.ok(run.indexOf(later) > check, `${later} comes after the session check`);
+      assert.ok(run.indexOf(later) > check, `${later} comes after the access check`);
     }
+  });
+
+  it("takes the event from the verified access, never from the browser's id", () => {
+    // Actions are given an address only: the event's id comes from what requireEventWrite found.
+    assert.doesNotMatch(actions, /eventId: string|input\??\.eventId|formData/);
+    assert.doesNotMatch(actions, /getCurrentEvent/);
   });
 
   it("sends resend and every other card email through run(), so a signed-out caller can't trigger one", () => {
     for (const name of ["resendAccessCardAction", "approveGuestAction", "changeGuestTableAction"]) {
-      assert.match(bodyOf(actions, name), /run\(|requireAdmin\(\)/, name);
+      assert.match(bodyOf(actions, name), /run\(slug|gate\(slug\)/, name);
     }
     // The email functions are only reachable from here and from the flows they serve.
     for (const file of ["lib/access-card.ts", "lib/email.ts"]) {
@@ -60,40 +73,54 @@ describe("who can use the admin actions", () => {
     }
   });
 
-  it("has the card download route check the session too", () => {
-    const route = readFileSync("app/admin/guests/[id]/access-card/route.ts", "utf8");
-    assert.match(route, /getAdminSession\(\)/);
-    assert.ok(route.indexOf("getAdminSession()") < route.indexOf("createGuestAccessCard("), "session first, then the card");
+  it("has the card download route check access to its event first", () => {
+    const route = readFileSync("app/admin/[slug]/guests/[id]/access-card/route.ts", "utf8");
+    assert.match(route, /getEventAccess\(slug, EVENT_ROLE\.ADMIN\)/);
+    assert.ok(route.indexOf("getEventAccess(") < route.indexOf("createGuestAccessCard("), "access first, then the card");
     assert.match(route, /problem\(401/);
+    assert.match(route, /getGuest\(access\.event\.id, id\.data\)/, "and the guest is looked up in that event");
   });
 
   it("keeps the whole admin area behind an admin check: the shared frame and every page's own content", () => {
-    // The layout's frame redirects anyone who isn't an active admin before the page shows.
-    assert.match(readFileSync("components/app/admin/admin-frame.tsx", "utf8"), /await requireAdmin\(\)/);
+    // The frame redirects anyone who isn't an active admin of the event before the page shows.
+    assert.match(readFileSync("components/app/admin/admin-frame.tsx", "utf8"), /requireEventRole\(slug, EVENT_ROLE\.ADMIN\)/);
     // And each page checks again itself, since layouts don't re-run on client navigation.
     for (const file of [
       "components/app/admin/dashboard.tsx",
       "components/app/admin/support-requests.tsx",
       "components/app/admin/staff-accounts.tsx",
     ]) {
-      assert.match(readFileSync(file, "utf8"), /await requireAdmin\(\)/, file);
+      assert.match(readFileSync(file, "utf8"), /requireEventRole\(slug, EVENT_ROLE\.ADMIN\)/, file);
     }
   });
 
-  it("makes requireAdmin() refuse a check-in account, not just a signed-out visitor", () => {
+  it("makes requireEventRole() send a signed-out visitor to sign in, others where their role belongs, and strangers to not-found", () => {
     const session = readFileSync("lib/admin-session.ts", "utf8");
-    const require = session.slice(session.indexOf("export async function requireAdmin"));
-    assert.match(require, /const access = await getAdminSession\(\);\s*if \(access\) return access;/);
-    assert.match(require, /redirect\(checkIn \? homeFor\(checkIn\.role\) : "\/admin\/login"\)/);
-    // The role is the person's in the current event, decided by lib/event-access.ts.
-    assert.match(session, /getAdminSession = \(\) => getAccess\(EVENT_ROLE\.ADMIN\)/);
-    assert.match(session, /accessFor\(session, await getCurrentEvent\(\), min\)/);
+    const require = session.slice(session.indexOf("export async function requireEventRole"), session.indexOf("export async function requireEventWrite"));
+    assert.match(require, /if \(!session\) redirect\(routes\.login\(\{ event: slug \}\)\);/);
+    assert.match(require, /const access = await getEventAccess\(slug, min\);\s*if \(access\) return access;/);
+    // Someone with no role at all in the event is "not found", exactly as a missing event is.
+    assert.match(require, /const some = await getEventAccess\(slug, EVENT_ROLE\.CHECK_IN\);\s*if \(!some\) notFound\(\);/);
+    assert.match(require, /redirect\(atLeast\(some\.role, EVENT_ROLE\.ADMIN\) \? routes\.admin\(slug\) : homeFor\(some\.role, slug\)\)/);
+    // The role is the person's in THAT event, decided by lib/event-access.ts.
+    assert.match(session, /accessFor\(session, event, min\)/);
     // A signed-out visitor is turned away before any event is looked up.
-    const getAccess = session.slice(session.indexOf("const getAccess"));
+    const access = session.slice(session.indexOf("export const getEventAccess"), session.indexOf("export async function getAccessIn"));
     assert.ok(
-      getAccess.indexOf("if (!session) return null;") > 0 &&
-        getAccess.indexOf("if (!session) return null;") < getAccess.indexOf("getCurrentEvent()"),
+      access.indexOf("if (!session) return null;") > 0 && access.indexOf("if (!session) return null;") < access.indexOf("findEvent(slug)"),
       "no session, no event lookup",
     );
+  });
+
+  it("refuses to change an event that has ended, however the action is reached", () => {
+    const session = readFileSync("lib/admin-session.ts", "utf8");
+    const write = session.slice(session.indexOf("export async function requireEventWrite"));
+    assert.match(write, /const access = await requireEventRole\(slug, min\);\s*if \(!eventAllowsWrites\(access\.event, access\.user\)\) return \{ refused: eventNotEditableReason\(access\.event\) \};/);
+  });
+
+  it("has no leftover 'current event' stand-in anywhere in the app", () => {
+    for (const file of ["lib/admin-session.ts", "lib/data/events.ts", "lib/actions/admin.ts", "lib/actions/hosts.ts", "lib/actions/check-in.ts"]) {
+      assert.doesNotMatch(readFileSync(file, "utf8"), /getCurrentEvent/, file);
+    }
   });
 });

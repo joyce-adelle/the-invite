@@ -11,21 +11,25 @@ import { ListSkeleton } from "@/components/app/admin/list-skeleton";
 import { StatsCards } from "@/components/app/admin/stats-cards";
 import { StatusTabs } from "@/components/app/admin/status-tabs";
 import { PageHeader } from "@/components/common/page-header";
-import { requireAdmin } from "@/lib/admin-session";
+import { requireEventRole } from "@/lib/admin-session";
 import { EVENT_ROLE } from "@/lib/roles";
+import { routes } from "@/lib/routes";
 import { parseFilters } from "@/lib/admin-filters";
 import { getDashboardCounts } from "@/lib/data/guests";
-import { getCurrentEvent } from "@/lib/data/events";
 
 export async function Dashboard({
+  params,
   searchParams,
 }: {
-  searchParams: PageProps<"/admin">["searchParams"];
+  params: PageProps<"/admin/[slug]">["params"];
+  searchParams: PageProps<"/admin/[slug]">["searchParams"];
 }) {
-  const { role } = await requireAdmin();
+  const { slug } = await params;
+  const { role, event } = await requireEventRole(slug, EVENT_ROLE.ADMIN);
 
-  const counts = await getDashboardCounts((await getCurrentEvent()).id);
+  const counts = await getDashboardCounts(event.id);
   const filters = parseFilters(
+    slug,
     await searchParams,
     counts.hosts.map((host) => host.hostId),
   );
@@ -72,7 +76,7 @@ export async function Dashboard({
         </div>
         <AttendanceCards attendance={counts.attendance} />
         <Link
-          href="/check-in/progress"
+          href={routes.checkInProgress(slug)}
           className="inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline"
         >
           Check-in progress at the door, printed cards included →
@@ -90,7 +94,7 @@ export async function Dashboard({
             don&apos;t use capacity.
           </p>
         </div>
-        <HostCapacity hosts={counts.hosts} canManage={role === EVENT_ROLE.OWNER} />
+        <HostCapacity slug={slug} hosts={counts.hosts} canManage={role === EVENT_ROLE.OWNER} />
       </section>
 
       <section aria-labelledby="guests-heading" className="space-y-4">

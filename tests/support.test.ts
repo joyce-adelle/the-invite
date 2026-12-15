@@ -33,6 +33,7 @@ function form(values: Record<string, string>) {
 }
 
 const input = (suffix: string, extra: Record<string, string> = {}) => ({
+  eventSlug: EVENT_SLUG,
   name: "Test Guest",
   email: `${suffix}${TEST_DOMAIN}`,
   issueType: "CARD_NOT_RECEIVED",

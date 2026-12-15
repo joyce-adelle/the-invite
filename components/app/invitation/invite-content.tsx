@@ -1,34 +1,43 @@
 import { HostUnavailable } from "./host-unavailable";
 import { PageHeader } from "@/components/common/page-header";
 import { RequestForm } from "./request-form";
+import { BackLink } from "@/components/common/back-link";
+import { EventEnded } from "@/components/app/invitation/event-ended";
 import { getRequestableHost } from "@/lib/data/hosts";
 import { hostHasCapacity } from "@/lib/data/guests";
-import { getCurrentEvent } from "@/lib/data/events";
+import { findPublicEvent } from "@/lib/public-event";
+import { routes } from "@/lib/routes";
 import { notFound } from "next/navigation";
 
 export default async function InviteContent({
   params,
 }: {
-  params: PageProps<"/invite/[hostId]">["params"];
+  params: PageProps<"/e/[slug]/invite/[hostSlug]">["params"];
 }) {
-  // The address segment is the host's slug (the folder is still called [hostId] until PR 3 moves it).
-  const { hostId: hostSlug } = await params;
-  const { id: eventId } = await getCurrentEvent();
+  const { slug, hostSlug } = await params;
+  const event = await findPublicEvent(slug);
+  if (!event) notFound();
+  // An ended event takes no requests, whoever has the link.
+  if (event.status !== "PUBLISHED") return <EventEnded name={event.name} />;
+
   // The id stays on the server: the form only gets the slug.
-  const host = await getRequestableHost(eventId, hostSlug);
+  const host = await getRequestableHost(event.id, hostSlug);
   if (!host) notFound();
 
-  const open = await hostHasCapacity(eventId, host.id);
+  const open = await hostHasCapacity(event.id, host.id);
 
   return (
     <>
+      <BackLink href={routes.event(slug)}>Choose a different host</BackLink>
       <PageHeader
         variant="public"
         eyebrow="Your invitation"
         title={host.name}
         description={
           open
-            ? "We would be honoured to have you with us. Share a few details below and we will send your access card."
+            ? event.emailEnabled
+              ? "We would be honoured to have you with us. Share a few details below and we will send your access card."
+              : "We would be honoured to have you with us. Share a few details below and your host will share your access card with you."
             : undefined
         }
       />

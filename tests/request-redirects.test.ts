@@ -27,7 +27,7 @@ function form(values: Record<string, string>) {
   return data;
 }
 
-const submit = (values: Record<string, string>) => handleInvitationRequest(EVENT, form(values));
+const submit = (values: Record<string, string>) => handleInvitationRequest(EVENT_SLUG, form(values));
 
 describe("where a request leads", { skip: !isLocal && "DATABASE_URL is not a local database" }, () => {
   const removeFixtures = () => deleteTestEvent(EVENT_SLUG);
@@ -51,14 +51,14 @@ describe("where a request leads", { skip: !isLocal && "DATABASE_URL is not a loc
 
   it("sends a saved request to the received page", async () => {
     assert.deepEqual(await submit({ name: "Zzredirect Ada", email: "ada@redirect-test.invalid", hostSlug: HOST_ID }), {
-      goto: { hostSlug: HOST_ID, page: "received" },
+      goto: { eventSlug: EVENT_SLUG, hostSlug: HOST_ID, page: "received" },
     });
     assert.equal(await prisma.guest.count({ where: { invitedBy: HOST_ID } }), 1);
   });
 
   it("sends a name that is already registered to the help page, keeping the form behind it", async () => {
     assert.deepEqual(await submit({ name: "zzredirect  ADA", email: "other@redirect-test.invalid", hostSlug: HOST_ID }), {
-      goto: { hostSlug: HOST_ID, page: "help" },
+      goto: { eventSlug: EVENT_SLUG, hostSlug: HOST_ID, page: "help" },
     });
     assert.equal(await prisma.guest.count({ where: { invitedBy: HOST_ID } }), 1, "no second guest is made");
   });
@@ -90,16 +90,16 @@ describe("the pages after a request", () => {
   const read = (path: string) => readFileSync(path, "utf8");
 
   it("have a Back link, and no other way back", () => {
-    assert.match(read("components/app/invitation/result-page.tsx"), /<BackLink href="\/">Back<\/BackLink>/);
+    assert.match(read("components/app/invitation/result-page.tsx"), /<BackLink href=\{routes\.event\(slug\)\}>Back<\/BackLink>/);
     assert.doesNotMatch(read("components/app/invitation/request-confirmation.tsx"), /Back to the start/);
     for (const page of ["received", "help"]) {
-      assert.match(read(`app/invite/[hostId]/${page}/page.tsx`), /<ResultPage params=\{params\}>/);
+      assert.match(read(`app/e/[slug]/invite/[hostSlug]/${page}/page.tsx`), /<ResultPage params=\{params\}>/);
     }
   });
 
-  it("keep the guest's details out of the address: the action only uses the host and the page", () => {
+  it("keep the guest's details out of the address: the action only uses the event, the host and the page", () => {
     const action = read("lib/actions/invitation.ts");
-    assert.match(action, /redirect\(`\/invite\/\$\{hostSlug\}\/\$\{page\}`/);
+    assert.match(action, /redirect\(routes\.invite\(eventSlug, hostSlug, page\)/);
     assert.doesNotMatch(action, /redirect\([^)]*(email|name)/);
   });
 });

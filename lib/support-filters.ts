@@ -1,3 +1,4 @@
+import { routes } from "@/lib/routes";
 import { SupportRequestStatus } from "@/types/support";
 
 // The help-requests page filters in the URL (?status=open|resolved|all), like
@@ -27,6 +28,6 @@ export function viewToSupportStatus(view: SupportView): SupportRequestStatus | u
 }
 
 /** The default is left out of the URL to keep it short. */
-export function supportHref(view: SupportView): string {
-  return view === DEFAULT_SUPPORT_VIEW ? "/admin/support" : `/admin/support?status=${view}`;
+export function supportHref(slug: string, view: SupportView): string {
+  return view === DEFAULT_SUPPORT_VIEW ? routes.adminSupport(slug) : `${routes.adminSupport(slug)}?status=${view}`;
 }

@@ -1,10 +1,10 @@
 import "server-only";
 
-import { cache } from "react";
-
+import { isCheckInToken } from "@/lib/check-in/check-in-path";
 import type { Event, Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { EVENT_SLUG_MAX, isEventSlug } from "@/lib/validation/event";
+import { EVENT_ROLE, isPlatformSuperAdmin, type EventRole } from "@/lib/roles";
+import { EVENT_SLUG_MAX, isEventSlug, isReservedEventSlug } from "@/lib/validation/event";
 
 // Events. Every host, table, guest, help request and door count belongs to one,
 // and every function in lib/data takes the event's id first and filters on it:
@@ -23,15 +23,46 @@ export function getEventBySlug(slug: string, client: Client = prisma): Promise<E
 }
 
 /**
- * TEMPORARY (stage 2, PR 1): the event the app's pages and actions work on
- * until event addresses (/e/<slug>, /admin/<slug>) arrive in PR 3, which
- * removes this. It is the oldest event, which in production is event #1.
+ * An event as the public may see it: by its address, unless it is still a
+ * draft (a draft is "not found" to everyone but its staff, who reach it through
+ * their own pages). An ended event is returned, so its page can say so.
  */
-export const getCurrentEvent = cache(async (): Promise<Event> => {
-  const event = await prisma.event.findFirst({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
-  if (!event) throw new Error("There are no events yet. Run `npm run db:seed` to create one.");
-  return event;
-});
+export async function getPublicEvent(slug: string): Promise<Event | null> {
+  const event = await prisma.event.findUnique({ where: { slug } });
+  return event && event.status !== "DRAFT" ? event : null;
+}
+
+/**
+ * The event a guest's QR code belongs to, from the code alone. Used to decide
+ * whether the person scanning works at that event; nothing about the guest is
+ * read here, and a code that isn't a guest's gives null.
+ */
+export async function getEventOfCheckInToken(token: string): Promise<Event | null> {
+  if (!isCheckInToken(token)) return null;
+  const guest = await prisma.guest.findUnique({ where: { checkInToken: token }, select: { event: true } });
+  return guest?.event ?? null;
+}
+
+export type EventListing = Pick<Event, "slug" | "name" | "status"> & { role: EventRole };
+
+/**
+ * The events a person can open, newest first, with the role they have in each:
+ * every event for a platform super admin (an owner of all), otherwise the ones
+ * they are a member of. A disabled account has none.
+ */
+export async function listEventsFor(user: { id: string; role?: string | null; banned?: boolean | null }): Promise<EventListing[]> {
+  if (user.banned === true) return [];
+  const select = { slug: true, name: true, status: true } as const;
+  if (isPlatformSuperAdmin(user)) {
+    return (await prisma.event.findMany({ select, orderBy: { createdAt: "desc" } })).map((e) => ({ ...e, role: EVENT_ROLE.OWNER }));
+  }
+  const rows = await prisma.eventMember.findMany({
+    where: { userId: user.id },
+    select: { role: true, event: { select } },
+    orderBy: { event: { createdAt: "desc" } },
+  });
+  return rows.map((row) => ({ ...row.event, role: row.role }));
+}
 
 // --- Creating events ---
 
@@ -49,6 +80,9 @@ export type NewEvent = {
 };
 
 function checkNewEvent(input: NewEvent): string | null {
+  if (isReservedEventSlug(input.slug)) {
+    return `"${input.slug}" can't be an event's address: it is used by the app's own pages. Choose another.`;
+  }
   if (!isEventSlug(input.slug)) {
     return `An event's address needs lowercase letters, digits and single hyphens, at most ${EVENT_SLUG_MAX} characters.`;
   }
@@ -89,4 +123,16 @@ export async function createEvent(input: NewEvent): Promise<Event> {
     });
     return event;
   });
+}
+
+/**
+ * Changes an event's status: publish a draft, end a live event, or bring an
+ * ended one back (which is how a mistake after the event gets fixed). Returns
+ * null for an address with no event. Nothing else about the event changes, and
+ * every page and action reads the status afresh, so it takes effect at once.
+ */
+export async function setEventStatus(slug: string, status: Event["status"]): Promise<Event | null> {
+  if (!["DRAFT", "PUBLISHED", "ARCHIVED"].includes(status)) throw new Error(`"${status}" isn't an event status.`);
+  const { count } = await prisma.event.updateMany({ where: { slug }, data: { status } });
+  return count === 1 ? getEventBySlug(slug) : null;
 }

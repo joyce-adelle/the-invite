@@ -1,5 +1,6 @@
 "use client";
 
+import { useEvent } from "@/components/app/event-context";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
@@ -38,6 +39,7 @@ export function ChangeTableDialog({
   busy: boolean;
   onSubmit: (tableNumber: number) => void;
 }) {
+  const { emailEnabled } = useEvent();
   const [selected, setSelected] = useState(String(guest.tableNumber ?? ""));
   const unchanged = selected === String(guest.tableNumber);
 
@@ -53,8 +55,10 @@ export function ChangeTableDialog({
         <DialogHeader>
           <DialogTitle>Change table</DialogTitle>
           <DialogDescription>
-            Move {guest.name} to another of {guest.hostName}&apos;s tables. They are sent a new
-            access card for the new table.
+            Move {guest.name} to another of {guest.hostName}&apos;s tables.{" "}
+            {emailEnabled
+              ? "They are sent a new access card for the new table."
+              : "Their access card shows the old table, so download a new one for them."}
           </DialogDescription>
         </DialogHeader>
 

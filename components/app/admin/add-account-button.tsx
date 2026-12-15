@@ -21,6 +21,7 @@ import {
   createAdminUserAction,
   createCheckInUserAction,
 } from "@/lib/actions/staff-accounts";
+import { useEvent } from "@/components/app/event-context";
 import { EVENT_ROLE, type CreatableRole } from "@/lib/roles";
 import {
   parseNewAccount,
@@ -75,6 +76,7 @@ export function AddAccountButton({ role }: { role: CreatableRole }) {
 }
 
 function AddForm({ role, onDone }: { role: CreatableRole; onDone: () => void }) {
+  const { slug } = useEvent();
   const prefix = role === EVENT_ROLE.ADMIN ? "new-admin" : "new-check-in";
   const [pending, startTransition] = useTransition();
   const [values, setValues] = useState({ username: "", password: "" });
@@ -99,7 +101,7 @@ function AddForm({ role, onDone }: { role: CreatableRole; onDone: () => void }) 
       try {
         const create =
           role === EVENT_ROLE.ADMIN ? createAdminUserAction : createCheckInUserAction;
-        const result = await create(parsed.data);
+        const result = await create(slug, parsed.data);
         if (!result.ok) {
           if (result.fieldErrors) setErrors(result.fieldErrors);
           else setFormError(result.message);

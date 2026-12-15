@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useEvent } from "@/components/app/event-context";
 import { submitSupportRequest } from "@/lib/actions/support";
 import { SUPPORT_ISSUES } from "@/lib/support";
 import {
@@ -106,6 +107,7 @@ function SupportFormBody({
   initialEmail: string;
   onSendAnother: () => void;
 }) {
+  const event = useEvent();
   const [state, formAction, pending] = useActionState(submitSupportRequest, initialState);
   const [values, setValues] = useState({
     name: initialName,
@@ -186,6 +188,7 @@ function SupportFormBody({
 
   return (
     <form action={formAction} onSubmit={handleSubmit} noValidate className="space-y-4">
+      <input type="hidden" name="eventSlug" value={event.slug} />
       {saveError && (
         <p
           role="alert"

@@ -29,7 +29,7 @@ All environment variables are server-only. See [.env.example](.env.example) for 
 - Local data persists in the `pgdata` Docker volume across restarts. `docker compose down -v` deletes it.
 - **Schema changes:** edit [prisma/schema.prisma](prisma/schema.prisma), then run `npm run db:migrate -- --name <change>` and commit the new folder in `prisma/migrations/`.
 - **The platform super admin** is a row in the `users` table with a plain username and `role = super_admin`, made only by the seed ([lib/admin-account.ts](lib/admin-account.ts)): `npm run db:seed:admin` makes the `ADMIN_USERNAME` account one (promoting an existing ordinary platform account, re-enabling a disabled one, or setting a new password), without touching events. There can be more than one. It acts as an owner in every event and is the only account that may use Better Auth's own admin API; it belongs to no event, and nobody can change it from the app. An event's staff are never platform super admins (a database constraint). **After deploying the migrations that add event roles, run `npm run db:seed:admin` once**: the old super admin becomes an owner of event #1 only, so until then nobody has platform access.
-- **Events.** Every host, table, guest, help request and door count belongs to one event (`events`), and the foreign keys between them include `event_id`, so the database refuses links across events. Table numbers and guest names are unique within an event. The plan is [docs/plans/stage-2-multi-event.md](docs/plans/stage-2-multi-event.md); until event addresses arrive, the app works on the oldest event (`getCurrentEvent` in [lib/data/events.ts](lib/data/events.ts)).
+- **Events.** Every host, table, guest, help request and door count belongs to one event (`events`), and the foreign keys between them include `event_id`, so the database refuses links across events. Table numbers and guest names are unique within an event. The plan is [docs/plans/stage-2-multi-event.md](docs/plans/stage-2-multi-event.md).
 - **Development data** comes from [prisma/seed.ts](prisma/seed.ts): two published demo events that share host names, table numbers and a guest's name, so local work always exercises keeping events apart. Re-run `npm run db:seed` after editing it: it updates in place and never deletes, because guests reference hosts and tables. Don't change a host's `slug` once guests exist.
 - **Production:** back the database up, then run `npm run db:deploy` (`prisma migrate deploy`) against it. The `events` and `event_roles` migrations turn the data already there into event #1 (`iya-opeke-80`, archived) and its staff. Rehearse them on a restored copy first, and check that no account needs to sign in by email: an account with no username can't sign in, so the migration leaves it with no event and no powers. Then run `npm run db:seed:admin` with `ADMIN_USERNAME` and `ADMIN_PASSWORD` set (it prints nothing and does nothing if they aren't) and look for "Created platform super admin". **Tell event #1's staff** they now sign in with the **Event** field set to `iya-opeke-80` (`/admin/login?event=iya-opeke-80`). If your provider gives you a pooled connection string (e.g. Supabase's transaction pooler), run migrations with its direct or session connection string.
 - Some constraints live only in the migration SQL because Prisma's schema language can't express them: normalised emails, approved guests must have a table, and capacities must be positive.
@@ -53,7 +53,8 @@ Transient problems (rate limiting, Resend outages, network errors) are retried u
 
 | Path | Purpose |
 | --- | --- |
-| [config/event.ts](config/event.ts) | Event name and access-card overlay settings |
+| [config/event.ts](config/event.ts) | The access card's design (one design for every event, for now). An event's name, time zone and settings are on the event, in the database |
+| [lib/routes.ts](lib/routes.ts) | Every address in the app, built from an event's address (its `slug`) |
 | [prisma/schema.prisma](prisma/schema.prisma) | Database schema (hosts, tables, guests); migrations in [prisma/migrations/](prisma/migrations/) |
 | [prisma/seed.ts](prisma/seed.ts) | Development data: two demo events with hosts and tables |
 | [lib/data/events.ts](lib/data/events.ts) | Reading and creating events |
@@ -69,7 +70,7 @@ Transient problems (rate limiting, Resend outages, network errors) are retried u
 | [lib/actions/support.ts](lib/actions/support.ts) | The public "Need help?" server action (validates, saves, never reveals guest info) |
 | [lib/validation/support.ts](lib/validation/support.ts) | Zod rules and length limits for the help form, shared by the form and the server |
 | [components/app/invitation/support-form.tsx](components/app/invitation/support-form.tsx) | The help form shown on the invitation pages |
-| [app/admin/(protected)/support/](app/admin/(protected)/support/page.tsx) | Admin "Help requests" page; the header bell ([support-notifications.tsx](components/app/admin/support-notifications.tsx)) shows the latest open ones |
+| [app/admin/[slug]/support/](app/admin/[slug]/support/page.tsx) | Admin "Help requests" page; the header bell ([support-notifications.tsx](components/app/admin/support-notifications.tsx)) shows the latest open ones |
 | [tests/](tests/) | `npm test`: validation, server action and data-layer tests |
 | [app/globals.css](app/globals.css) | Theme tokens (brand palette, radius, shadows, fonts) used by every component |
 | [components/ui/](components/ui/) | shadcn/ui components (Radix base); add more with `npx shadcn@latest add <name>` |
@@ -78,6 +79,32 @@ Transient problems (rate limiting, Resend outages, network errors) are retried u
 | [template/fonts/](template/fonts/) | The card font (Noto Sans Bold, Latin subset) and its licence; see its README |
 | [lib/access-card.ts](lib/access-card.ts) | Server-only card generation (`createAccessCardPdf`) and the card email (`sendAccessCard`) |
 | [lib/email.ts](lib/email.ts) | Server-only Resend wrapper: reads the key and sender from the environment, retries transient failures |
+
+## Events
+
+Everything an event has lives under its **address** (`slug`, like `iya-opeke-80`): lowercase letters, digits and hyphens, never changed once made (its staff sign in with it). Addresses the app's own pages use (`login`, `hosts`, `e`…) can't be taken, in code ([lib/validation/event.ts](lib/validation/event.ts)) or by the database.
+
+| Who | Address |
+| --- | --- |
+| Guests | `/e/<address>` (the hosts), `/e/<address>/invite/<host>` (+ `/received`, `/help`) |
+| Admins and owners | `/admin/<address>` (dashboard), `/hosts`, `/hosts/<id>`, `/accounts`, `/support`, `/guests/<id>/access-card` under it |
+| Door staff | `/check-in/event/<address>` (+ `/printed`, `/progress`), and a guest's QR code at `/check-in/<code>` (the code says which event) |
+| Sign in | `/admin/login?event=<address>`; `/admin` and `/check-in` on their own list a person's events (straight in when there is one) |
+
+[lib/routes.ts](lib/routes.ts) builds every one of these, so nothing writes an address by hand. **The event comes from the address, who you are from your session, and what you may do from the database**: every page and action checks your role *in that event* first (`requireEventRole` / `requireEventWrite` in [lib/admin-session.ts](lib/admin-session.ts)), and a stranger to an event gets "not found", exactly as for an event that doesn't exist.
+
+**Status** (`Event.status`): a **draft** is private (not found to the public; only the platform super admin can change it), a **published** event is live, and an **archived** (ended) event is read-only for everyone, owners and the platform super admin included, and its guest pages say it has ended and take no form. Every change, public request and door check-in refuses a non-live event; reads (the dashboard, card downloads, progress) still work.
+
+**Email** (`Event.emailEnabled`): off by default. When off, nothing is ever emailed, automatically or on purpose: admins download each card from the guest list and share it however they like, the "Send access card" action and the card-status badge are hidden, a manual send is refused with the reason, and guest-facing pages say the host will share the card instead of promising an email.
+
+Making and opening events (until organisers can make their own):
+
+```bash
+npm run event:create -- --name "Ada's 40th" --slug adas-40th --time-zone Europe/London --tables 20 --seats 10 --email --owner ada
+npm run event:status -- adas-40th published      # or draft / archived
+```
+
+`event:create` makes a draft with its tables, and with `--owner` its first owner (password from `OWNER_PASSWORD`, or a random one shown once). Event #1's old addresses (`/invite/…`, `/admin/hosts`, `/check-in/printed`…) redirect to `iya-opeke-80` for now ([next.config.ts](next.config.ts)).
 
 ## Help requests
 
@@ -98,7 +125,7 @@ Cards are generated on demand from **one** template, [template/access-card-templ
 
 ## Staff accounts
 
-Accounts are managed at **Staff accounts** in the admin header ([app/admin/(protected)/accounts](app/admin/(protected)/accounts/page.tsx)), for the event the admin is signed in to. **Add admin** (owners only) creates an admin with a username and password. Any admin can add check-in users. An owner (or the platform super admin) can disable, re-enable or reset any admin or check-in user of the event; an admin only check-in users; nobody can change an owner or their own account here ([lib/staff-accounts.ts](lib/staff-accounts.ts)). The server enforces all of it, whatever the page shows. A disabled admin is signed out everywhere and has no admin rights until re-enabled. The page shows the event's sign-in link (`/admin/login?event=<address>`). The rest of this section is about check-in accounts.
+Accounts are managed at **Staff accounts** in the admin header ([app/admin/[slug]/accounts](app/admin/[slug]/accounts/page.tsx)), for the event the admin is signed in to. **Add admin** (owners only) creates an admin with a username and password. Any admin can add check-in users. An owner (or the platform super admin) can disable, re-enable or reset any admin or check-in user of the event; an admin only check-in users; nobody can change an owner or their own account here ([lib/staff-accounts.ts](lib/staff-accounts.ts)). The server enforces all of it, whatever the page shows. A disabled admin is signed out everywhere and has no admin rights until re-enabled. The page shows the event's sign-in link (`/admin/login?event=<address>`). The rest of this section is about check-in accounts.
 
 ### Check-in accounts
 
@@ -107,7 +134,7 @@ Door staff get their own accounts, with the check-in role, so they can check gue
 - **Same accounts, same sign-in, one event each.** They are ordinary Better Auth users (the `users` and `accounts` tables) that belong to one event (`users.owner_event_id`) and hold a role in it (`event_members`: owner, admin or check-in). A staff account is stored as `<event address>:<name>` (`iya-opeke-80:door1`), so two events can each have a `door1`; people see just `door1`, and sign in on the login page with an **Event** field (filled in from the event's sign-in link, and remembered on the device). The placeholder email Better Auth requires carries the address too. Usernames are unique within an event and not case sensitive; passwords need at least 8 characters and are hashed by Better Auth. A database trigger keeps a staff account out of every other event.
 - **Managed by the app, not through Better Auth's API.** Better Auth's admin API knows nothing about events, so it is for the platform super admin alone ([lib/auth.ts](lib/auth.ts)). The admin page's server actions ([lib/actions/staff-accounts.ts](lib/actions/staff-accounts.ts)) check for an admin of the event first; [lib/staff-accounts.ts](lib/staff-accounts.ts) then works out the caller's role in that event again from their own session, and only touches accounts made in that event, so an account of another event is "not found". None of Better Auth's admin endpoints are reachable over HTTP ([app/api/auth](app/api/auth/[...all]/route.ts) only allows sign-in and sign-out).
 - **Disabling** sets the account's `banned` flag: it can't sign in (it's told it has been disabled), and every session it has is deleted at once, so a phone left signed in can't check anyone else in. A disabled account has no role in any event (`roleIn` in [lib/event-access.ts](lib/event-access.ts)), should a session ever survive. Check-ins it already made are kept. **Resetting a password** also signs the account out everywhere.
-- **What a check-in account sees.** After sign-in it lands on `/check-in`, a page that only says how to scan a QR code, with its username and Sign out. A scanned QR link shows the guest's name, table, host, invitation status and check-in status, never their email, and a Confirm button. Every admin page, action and download sends it back to `/check-in` or refuses it (`requireAdmin()` in [lib/admin-session.ts](lib/admin-session.ts) checks the role, not just the session).
+- **What a check-in account sees.** After sign-in it lands on its event's door page (`/check-in/event/<address>`), which only says how to scan a QR code, with its username and Sign out. A scanned QR link shows the guest's name, table, host, invitation status and check-in status, never their email, and a Confirm button. Every admin page, action and download sends it back to the door or refuses it (`requireEventRole` in [lib/admin-session.ts](lib/admin-session.ts) checks the role in that event, not just the session).
 - **Rate limit:** Better Auth's default for production allows 3 sign-in attempts per 10 seconds from an address.
 
 ## Check-in
@@ -116,7 +143,7 @@ Every approved guest's card carries a QR code in the bottom-right corner of page
 
 - **The token** (`Guest.checkInToken`) is 18 random bytes from the server's secure generator (24 URL-safe characters), unique in the database and unrelated to the guest's name, email or id. It is made when the guest is approved and then kept for good: resending a card, moving a table or approving someone again never changes it. A guest who was approved before QR codes existed has none until their card is next sent, when one is made once. The token is never part of the guest lists sent to the browser, and isn't logged.
 - **Same code everywhere:** the PDF and the email build their QR picture from one address (`checkInUrl` in [lib/check-in/check-in.ts](lib/check-in/check-in.ts)), and the card is regenerated from current details every time, so a new table shows while the code stays the same. Where the code sits on the card is `accessCard.qr` in [config/event.ts](config/event.ts).
-- **The page** ([app/check-in/[token]](app/check-in/[token]/page.tsx)) is for signed-in admins and check-in accounts only. Anyone else sees a generic "restricted" page that reveals nothing, whether or not the code is real, with a link to sign in that brings them back afterwards. An admin sees the guest's name, table, invitation status and check-in status, and presses **Confirm check-in**; opening the page never checks anyone in.
+- **The page** ([app/check-in/[token]](app/check-in/[token]/page.tsx)) is for people who work at the guest's event (any role there). The code carries no event, so the page finds the event from the code, then checks the person's role in it. Anyone else (a stranger, staff of another event, a code that is nobody's) sees the same generic "restricted" page that reveals nothing, whether or not the code is real, with a link to sign in that brings them back afterwards. An admin sees the guest's name, table, invitation status and check-in status, and presses **Confirm check-in**; opening the page never checks anyone in.
 - **Check-in is decided by the server, once.** `checkInGuest` ([lib/data/check-in.ts](lib/data/check-in.ts)) is a single conditional update that only matches an approved guest whose check-in fields are both still empty, and fills both in the same statement, so two admins confirming at once can't both succeed: the second is told the guest already checked in, with the first admin's details, which are never overwritten. The database also refuses a check-in with only one of the two fields. Pending, rejected and cancelled invitations are refused, with the reason; a cancelled guest's old QR code no longer works.
 - **Who checked in:** `checkedInBy` is a foreign key to the user id from the verified session, admin or check-in account alike, shown by username. An account that has checked guests in can't be deleted (disable it instead), so the record never dangles.
 - **Dashboard:** attendance cards (approved, checked in, not yet, percentage) are counted from the database on each load, and the Approved tab has a check-in filter and column.
@@ -127,7 +154,7 @@ Every approved guest's card carries a QR code in the bottom-right corner of page
 
 ## Hosts and tables
 
-Owners (and the platform super admin) manage hosts at **Hosts** in the admin header (admins don't see it, and are sent back to the dashboard) (`/admin/hosts`, [lib/data/host-admin.ts](lib/data/host-admin.ts)):
+Owners (and the platform super admin) manage hosts at **Hosts** in the admin header (admins don't see it, and are sent back to the dashboard) (`/admin/<address>/hosts`, [lib/data/host-admin.ts](lib/data/host-admin.ts)):
 
 - **Table settings:** how many tables the event has (numbered from 1) and seats per table, stored on the event (`Event.maxTables`, `Event.seatsPerTable`). More tables appear unassigned and digital. Fewer is refused while a table above the new number belongs to a host or has ever had a guest; fewer seats is refused while a table has more approved guests than that.
 - **Hosts:** add one (its web address, `/invite/<slug>`, is made from the name and never changes; its id is random and never shown), rename it (cards made afterwards show the new name), hide it from the public page (its link stops taking requests; its guests, cards, tables and check-ins are kept, and admins can still add guests), or delete it (only with no guests at all and no tables).
@@ -149,8 +176,8 @@ Every table is either **physical** (the host hands out printed cards, which have
 Staff (check-in accounts and admins) have three tabs on the check-in pages:
 
 - **Scan QR:** the phone's camera opens a guest's QR link, as before.
-- **Printed cards** (`/check-in/printed`): printed cards have no names or QR codes in the app, so staff choose the **Guest Type** on the card and type its **Table No.** The app checks that the table belongs to that host and uses printed cards. If not, it says whose table it is, or that it's a QR table, and records nothing. Staff then record how many arrived (− / + then Record). A table's count never goes past its seats, even with several phones recording at once, and every entry records who made it and when. A mistaken entry can be undone; the undo is kept with who did it ([lib/data/physical-check-in.ts](lib/data/physical-check-in.ts), table `physical_arrivals`).
-- **Progress** (`/check-in/progress`): arrived against expected, in total, for QR cards (approved guests checked in) and printed cards (counted against the seats), per host and per table. Check-in accounts see counts only; admins also see the latest arrivals with names. It updates when you press **Refresh**, never by itself. The dashboard links to it.
+- **Printed cards** (`/check-in/event/<address>/printed`): printed cards have no names or QR codes in the app, so staff choose the **Guest Type** on the card and type its **Table No.** The app checks that the table belongs to that host and uses printed cards. If not, it says whose table it is, or that it's a QR table, and records nothing. Staff then record how many arrived (− / + then Record). A table's count never goes past its seats, even with several phones recording at once, and every entry records who made it and when. A mistaken entry can be undone; the undo is kept with who did it ([lib/data/physical-check-in.ts](lib/data/physical-check-in.ts), table `physical_arrivals`).
+- **Progress** (`/check-in/event/<address>/progress`): arrived against expected, in total, for QR cards (approved guests checked in) and printed cards (counted against the seats), per host and per table. Check-in accounts see counts only; admins also see the latest arrivals with names. It updates when you press **Refresh**, never by itself. The dashboard links to it.
 
 A printed-card table with arrivals counted can't be moved to another host or made digital, and seats per table can't go below a table's count.
 

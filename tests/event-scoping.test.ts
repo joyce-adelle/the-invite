@@ -198,9 +198,9 @@ describe("keeping events apart", { skip: !isLocal && "DATABASE_URL is not a loca
       form.set("name", "Zzscope Public");
       form.set("email", "p@scope-test.invalid");
       form.set("hostSlug", "same-host");
-      form.set("eventId", B.event); // ignored: only the server's event counts
-      const outcome = await handleInvitationRequest(A.event, form);
-      assert.deepEqual(outcome, { goto: { hostSlug: "same-host", page: "received" } });
+      form.set("eventId", B.event); // ignored: only the event at the address counts
+      const outcome = await handleInvitationRequest(A_SLUG, form);
+      assert.deepEqual(outcome, { goto: { eventSlug: A_SLUG, hostSlug: "same-host", page: "received" } });
       const saved = await prisma.guest.findFirstOrThrow({ where: { name: "Zzscope Public" } });
       assert.deepEqual([saved.eventId, saved.invitedBy], [A.event, A.host]);
       await prisma.guest.delete({ where: { id: saved.id } });

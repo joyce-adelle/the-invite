@@ -9,9 +9,11 @@ import {
 import { cn } from "@/lib/utils";
 
 export function SupportTabs({
+  slug,
   view,
   counts,
 }: {
+  slug: string;
   view: SupportView;
   counts: Record<SupportView, number>;
 }) {
@@ -22,7 +24,7 @@ export function SupportTabs({
         return (
           <Link
             key={candidate}
-            href={supportHref(candidate)}
+            href={supportHref(slug, candidate)}
             aria-current={active ? "page" : undefined}
             className={cn(
               "inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",

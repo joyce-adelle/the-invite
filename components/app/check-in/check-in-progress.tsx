@@ -1,9 +1,8 @@
-import { formatDateTime } from "@/components/app/admin/date-cell";
+import { formatDateTime } from "@/lib/format-date";
 import { RefreshButton } from "@/components/app/check-in/refresh-button";
 import { StaffBar } from "@/components/app/check-in/staff-bar";
 import { Badge } from "@/components/ui/badge";
-import { requireCheckIn } from "@/lib/admin-session";
-import { getCurrentEvent } from "@/lib/data/events";
+import { requireEventRole } from "@/lib/admin-session";
 import {
   getCheckInProgress,
   type Progress,
@@ -47,10 +46,15 @@ const fraction = (p: Progress) => `${p.arrived} / ${p.expected}`;
  * only, with no names; admins also see the latest arrivals. Numbers are as of
  * the moment the page was loaded; Refresh reloads them.
  */
-export async function CheckInProgressView() {
-  const { user, role } = await requireCheckIn();
+export async function CheckInProgressView({
+  params,
+}: {
+  params: PageProps<"/check-in/event/[slug]/progress">["params"];
+}) {
+  const { slug } = await params;
+  const { user, role, event } = await requireEventRole(slug, EVENT_ROLE.CHECK_IN);
   const admin = atLeast(role, EVENT_ROLE.ADMIN);
-  const progress = await getCheckInProgress((await getCurrentEvent()).id, { withRecent: admin });
+  const progress = await getCheckInProgress(event.id, { withRecent: admin });
   const all: Progress = {
     expected: progress.digital.expected + progress.physical.expected,
     arrived: progress.digital.arrived + progress.physical.arrived,
@@ -71,7 +75,7 @@ export async function CheckInProgressView() {
 
   return (
     <>
-      <StaffBar user={user} role={role} />
+      <StaffBar user={user} role={role} slug={slug} />
       <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -79,7 +83,7 @@ export async function CheckInProgressView() {
               Check-in progress
             </h1>
             <p className="text-sm text-muted-foreground">
-              As of {formatDateTime(progress.generatedAt)}
+              As of {formatDateTime(progress.generatedAt, event.timeZone)}
             </p>
           </div>
           <RefreshButton />
@@ -224,7 +228,7 @@ export async function CheckInProgressView() {
                       )}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {formatDateTime(item.at)}
+                      {formatDateTime(item.at, event.timeZone)}
                       {item.by && ` · ${item.by}`}
                     </span>
                   </li>

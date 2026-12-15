@@ -16,7 +16,7 @@ import {
   type DashboardFilters,
 } from "@/lib/admin-filters";
 import { getAdminGuests } from "@/lib/data/guests";
-import { getCurrentEvent } from "@/lib/data/events";
+import { findEvent } from "@/lib/admin-session";
 import type { TableOccupancy } from "@/types/hosts";
 
 export async function GuestsList({
@@ -30,8 +30,10 @@ export async function GuestsList({
   tablesByHost: Record<string, TableOccupancy[]>;
   hosts: { id: string; name: string }[];
 }) {
+  // The page that renders this has already checked access to the event.
+  const event = (await findEvent(filters.slug))!;
   const { guests, ...pageInfo } = await getAdminGuests(
-    (await getCurrentEvent()).id,
+    event.id,
     {
       status: viewToStatus(filters.status),
       invitedBy: filters.host === "all" ? undefined : filters.host,

@@ -402,7 +402,7 @@ describe(
 describe("who can count printed cards", () => {
   const actions = readFileSync("lib/actions/physical-check-in.ts", "utf8");
 
-  it("makes every action check for an active check-in or admin session before anything else", () => {
+  it("makes every action take the event's address and check for someone who works at it before anything else", () => {
     const names = [
       ...actions.matchAll(/export async function (\w+Action)\(/g),
     ].map((m) => m[1]);
@@ -415,23 +415,18 @@ describe("who can count printed cards", () => {
       const start = actions.indexOf(`function ${name}(`);
       const next = actions.indexOf("\nexport ", start + 1);
       const body = actions.slice(start, next < 0 ? undefined : next);
-      const check = body.indexOf("await getCheckInSession()");
-      assert.ok(check > 0, `${name} checks the session`);
-      assert.doesNotMatch(
-        body.slice(0, check),
-        /await\s+[A-Za-z]/,
-        `${name} awaits nothing first`,
-      );
-      assert.match(
-        body,
-        /if \(!session\) return \{ outcome: "unauthorized" \}/,
-      );
+      assert.match(body.slice(0, body.indexOf("{")), /\bslug: string/, `${name} is given the event's address first`);
+      const check = body.search(/await whoAsks\(slug, (true|false)\)/);
+      assert.ok(check > 0, `${name} checks who is asking in the event`);
+      assert.doesNotMatch(body.slice(body.indexOf("{"), check), /await\s+[A-Za-z]/, `${name} awaits nothing first`);
+      assert.match(body, /if \("failure" in who\) return who\.failure;/);
     }
-    // Whoever is recorded comes from the session, never the browser.
-    assert.match(
-      actions,
-      /const session = await getCheckInSession\(\);\s*if \(!session\) return \{ outcome: "unauthorized" \};\s*try \{\s*return await operation\(session\.user\.id, \(await getCurrentEvent\(\)\)\.id\)/,
-    );
+    // Only a read (the lookup) works for an ended event: recording and undoing need it live.
+    assert.match(actions, /whoAsks\(slug, false\)/);
+    assert.equal(actions.match(/whoAsks\(slug, true\)/g)?.length, 2);
+    // Whoever is asking has a role in THAT event, and the person recorded is the verified one.
+    assert.match(actions, /getEventAccess\(slug, EVENT_ROLE\.CHECK_IN\)/);
+    assert.match(actions, /recordPhysicalArrivals\(event\.id, host\.data, table\.data, many\.data, user\.id\)/);
   });
 
   it("gives guest names on the progress page to admins only", () => {
@@ -439,8 +434,8 @@ describe("who can count printed cards", () => {
       "components/app/check-in/check-in-progress.tsx",
       "utf8",
     );
-    assert.match(view, /const \{ user, role \} = await requireCheckIn\(\);/);
-    assert.match(view, /getCheckInProgress\(\(await getCurrentEvent\(\)\)\.id, \{ withRecent: admin \}\)/);
+    assert.match(view, /const \{ user, role, event \} = await requireEventRole\(slug, EVENT_ROLE\.CHECK_IN\);/);
+    assert.match(view, /getCheckInProgress\(event\.id, \{ withRecent: admin \}\)/);
     assert.match(view, /const admin = atLeast\(role, EVENT_ROLE\.ADMIN\);/);
   });
 
@@ -450,7 +445,7 @@ describe("who can count printed cards", () => {
       "utf8",
     );
     assert.ok(
-      page.indexOf("await requireCheckIn()") <
+      page.indexOf("requireEventRole(slug, EVENT_ROLE.CHECK_IN)") <
         page.indexOf("await listHostsForCards("),
     );
   });

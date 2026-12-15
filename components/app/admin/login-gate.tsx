@@ -1,16 +1,17 @@
 import { LoginForm } from "@/components/app/admin/login-form";
 import { PageHeader } from "@/components/common/page-header";
-import { getCheckInSession } from "@/lib/admin-session";
+import { getCurrentSession, getEventAccess } from "@/lib/admin-session";
 import { redirect } from "next/navigation";
 import { safeReturnPath } from "@/lib/check-in/check-in-path";
 import { getEventBySlug } from "@/lib/data/events";
-import { homeFor } from "@/lib/roles";
+import { afterVisitingLogin } from "@/lib/login-redirect";
+import { EVENT_ROLE } from "@/lib/roles";
 import { isEventSlug } from "@/lib/validation/event";
 
 /**
- * Shows the sign-in page, or sends someone already signed in on: back to the
- * check-in page they came from (?next=), or to their own home, the dashboard
- * for an admin and the check-in page for a check-in account. A link with
+ * Shows the sign-in page, or sends someone already signed in on (see
+ * lib/login-redirect.ts): back to the check-in page they came from (?next=), or
+ * to their own home in the event. A link with
  * ?event=<address> fills in the event, and names it when it is a public one (a
  * draft's name isn't given away).
  */
@@ -21,10 +22,14 @@ export async function LoginGate({
 }) {
   const params = await searchParams;
   const next = safeReturnPath(params.next);
-  const access = await getCheckInSession();
-  if (access) redirect(next ?? homeFor(access.role));
-
   const slug = isEventSlug(params.event) ? params.event : undefined;
+
+  // Already signed in: on to where they were going, unless the form is what they need (lib/login-redirect.ts).
+  const signedIn = (await getCurrentSession()) !== null;
+  const access = signedIn && slug ? await getEventAccess(slug, EVENT_ROLE.CHECK_IN) : null;
+  const destination = afterVisitingLogin({ signedIn, slug, next, role: access?.role });
+  if (destination) redirect(destination);
+
   const event = slug ? await getEventBySlug(slug) : null;
   const name = event && event.status !== "DRAFT" ? event.name : "TheInvite";
 

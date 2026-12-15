@@ -4,7 +4,9 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { BadgeCheck, Loader2, Minus, Plus, ShieldAlert, Undo2 } from "lucide-react";
 
-import { formatDateTime } from "@/components/app/admin/date-cell";
+import { useEvent } from "@/components/app/event-context";
+import { formatDateTime } from "@/lib/format-date";
+import { routes } from "@/lib/routes";
 import Field from "@/components/common/field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,6 +63,7 @@ function problemText(result: { outcome: string } & Record<string, unknown>): Not
  * comes from the server's answer.
  */
 export function PhysicalCheckIn({ hosts }: { hosts: { id: string; name: string }[] }) {
+  const { slug, timeZone } = useEvent();
   const [hostId, setHostId] = useState("");
   const [tableInput, setTableInput] = useState("");
   const [table, setTable] = useState<PhysicalTableView | null>(null);
@@ -89,7 +92,7 @@ export function PhysicalCheckIn({ hosts }: { hosts: { id: string; name: string }
       return;
     }
     call(
-      () => lookupPhysicalTableAction(hostId, number),
+      () => lookupPhysicalTableAction(slug, hostId, number),
       (result) => {
         if (result.outcome === "ok") {
           setTable(result.table);
@@ -105,7 +108,7 @@ export function PhysicalCheckIn({ hosts }: { hosts: { id: string; name: string }
   function record() {
     if (!table) return;
     call(
-      () => recordPhysicalArrivalsAction(table.hostId, table.tableNumber, count),
+      () => recordPhysicalArrivalsAction(slug, table.hostId, table.tableNumber, count),
       (result) => {
         if (result.outcome === "recorded") {
           setTable(result.table);
@@ -133,7 +136,7 @@ export function PhysicalCheckIn({ hosts }: { hosts: { id: string; name: string }
 
   function undo(id: string) {
     call(
-      () => undoPhysicalArrivalAction(id),
+      () => undoPhysicalArrivalAction(slug, id),
       (result) => {
         if (result.outcome === "undone") {
           setTable(result.table);
@@ -230,7 +233,7 @@ export function PhysicalCheckIn({ hosts }: { hosts: { id: string; name: string }
                 <>
                   {" "}
                   <Link
-                    href={`/admin/login?next=${encodeURIComponent("/check-in")}`}
+                    href={routes.login({ event: slug })}
                     className="font-medium underline underline-offset-4"
                   >
                     Sign in
@@ -314,7 +317,7 @@ export function PhysicalCheckIn({ hosts }: { hosts: { id: string; name: string }
                 {table.entries.map((entry) => (
                   <li key={entry.id} className="flex items-center justify-between gap-3 px-3 py-2">
                     <span className={cn(entry.undoneAt && "text-muted-foreground line-through")}>
-                      <strong className="tabular-nums">+{entry.count}</strong> · {formatDateTime(entry.recordedAt)} ·{" "}
+                      <strong className="tabular-nums">+{entry.count}</strong> · {formatDateTime(entry.recordedAt, timeZone)} ·{" "}
                       {entry.recordedBy}
                     </span>
                     {entry.undoneAt ? (
@@ -325,7 +328,7 @@ export function PhysicalCheckIn({ hosts }: { hosts: { id: string; name: string }
                         size="sm"
                         onClick={() => undo(entry.id)}
                         disabled={pending}
-                        aria-label={`Undo ${entry.count} arrival${entry.count === 1 ? "" : "s"} at ${formatDateTime(entry.recordedAt)}`}
+                        aria-label={`Undo ${entry.count} arrival${entry.count === 1 ? "" : "s"} at ${formatDateTime(entry.recordedAt, timeZone)}`}
                       >
                         <Undo2 aria-hidden /> Undo
                       </Button>

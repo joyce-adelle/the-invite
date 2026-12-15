@@ -1,5 +1,6 @@
 "use client";
 
+import { useEvent } from "@/components/app/event-context";
 import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -67,6 +68,7 @@ function isRedirectError(error: unknown): boolean {
  */
 export function GuestFormDialog(props: Props) {
   const { open, onOpenChange } = props;
+  const { emailEnabled } = useEvent();
   const editing = props.mode === "edit";
 
   return (
@@ -79,9 +81,9 @@ export function GuestFormDialog(props: Props) {
           <DialogDescription>
             {props.mode === "edit"
               ? props.guest.status === "APPROVED"
-                ? `Correct ${props.guest.name}'s details. Moving them to another host seats them at that host's first free table. Any change means their card no longer matches, so you'll need to send it again${props.guest.createdByAdmin ? " or download it again" : ""}.`
+                ? `Correct ${props.guest.name}'s details. Moving them to another host seats them at that host's first free table. Any change means their card no longer matches, so you'll need to ${emailEnabled ? `send it again${props.guest.createdByAdmin ? " or download it again" : ""}` : "download it again"}.`
                 : `Correct ${props.guest.name}'s name, email or host.`
-              : "Adds the guest as a pending request, as if they had asked for an invitation. Two guests can share a name. Approve them from the list to seat them. Nothing is emailed automatically for guests you add: download their access card, or send it yourself."}
+              : `Adds the guest as a pending request, as if they had asked for an invitation. Two guests can share a name. Approve them from the list to seat them. ${emailEnabled ? "Nothing is emailed automatically for guests you add: download their access card, or send it yourself." : "This event doesn't email access cards: download their card and share it."}`}
           </DialogDescription>
         </DialogHeader>
         <GuestForm {...props} />
@@ -92,6 +94,7 @@ export function GuestFormDialog(props: Props) {
 
 function GuestForm(props: Props) {
   const { onOpenChange } = props;
+  const { slug } = useEvent();
   const [pending, startTransition] = useTransition();
   const [values, setValues] = useState(
     props.mode === "edit"
@@ -145,11 +148,11 @@ function GuestForm(props: Props) {
       try {
         const outcome: AdminActionResult =
           props.mode === "edit"
-            ? await updateGuestAction(props.guest.id, {
+            ? await updateGuestAction(slug, props.guest.id, {
                 ...result.data,
                 hostId,
               })
-            : await createGuestAction({ ...result.data, hostId });
+            : await createGuestAction(slug, { ...result.data, hostId });
 
         if (!outcome.ok) {
           // The server's per-field messages show against their fields.

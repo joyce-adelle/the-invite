@@ -17,7 +17,9 @@ import { checkInPath } from "@/lib/check-in/check-in-path";
 import { checkInState } from "@/lib/check-in/check-in-state";
 import { cn } from "@/lib/utils";
 import { confirmCheckInAction } from "@/lib/actions/check-in";
-import { formatDateTime } from "@/components/app/admin/date-cell";
+import { useEvent } from "@/components/app/event-context";
+import { formatDateTime } from "@/lib/format-date";
+import { routes } from "@/lib/routes";
 
 type Notice =
   | { kind: "success" }
@@ -45,6 +47,7 @@ export function CheckInPanel({
   /** An admin, who can look into a problem in the dashboard; a check-in account can't. */
   canManage: boolean;
 }) {
+  const { slug } = useEvent();
   const [guest, setGuest] = useState(initial);
   const [notice, setNotice] = useState<Notice>();
   const [pending, startTransition] = useTransition();
@@ -172,7 +175,7 @@ export function CheckInPanel({
               <>
                 {" "}
                 <Link
-                  href={`/admin/login?next=${encodeURIComponent(checkInPath(token))}`}
+                  href={routes.login({ event: slug, next: checkInPath(token) })}
                   className="font-medium underline underline-offset-4"
                 >
                   Sign in
@@ -234,7 +237,7 @@ export function CheckInPanel({
 
         {state.kind === "not-eligible" && canManage && (
           <Link
-            href="/admin"
+            href={routes.admin(slug)}
             className={cn(buttonVariants({ variant: "outline" }), "w-full")}
           >
             Open the admin dashboard
@@ -252,12 +255,13 @@ function CheckInRecord({
   guest: CheckInView;
   earlier?: boolean;
 }) {
+  const { timeZone } = useEvent();
   if (!guest.checkedInAt) return null;
   return (
     <>
       {earlier ? "Checked in earlier on " : "Checked in on "}
       <time dateTime={guest.checkedInAt.toISOString()}>
-        {formatDateTime(guest.checkedInAt)}
+        {formatDateTime(guest.checkedInAt, timeZone)}
       </time>
       {guest.checkedInBy && <> by {guest.checkedInBy}</>}.
     </>

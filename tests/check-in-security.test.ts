@@ -24,16 +24,20 @@ function sourceFiles(dir: string): string[] {
 describe("who can see a guest at the door", () => {
   const content = read("components/app/check-in/check-in-content.tsx");
 
-  it("checks for an admin or check-in session before reading anything about the guest", () => {
-    const session = content.indexOf("getCheckInSession()");
+  it("works out who may open a code's event before reading anything about the guest", () => {
+    const event = content.indexOf("getEventOfCheckInToken(token)");
+    const access = content.indexOf("getAccessIn(event, EVENT_ROLE.CHECK_IN)");
     const lookup = content.indexOf("getCheckInView(");
-    assert.ok(session >= 0 && lookup >= 0);
-    assert.ok(session < lookup, "session first, then the lookup");
-    assert.match(content, /const session = await getCheckInSession\(\);\s*if \(!session\) return <RestrictedAccess/);
+    assert.ok(event >= 0 && access > event && lookup > access, "event from the code, then the person's role in it, then the guest");
+    // Whoever doesn't work at THAT event (a stranger, staff of another event, a code that is nobody's)
+    // gets the one restricted page, before any guest is read.
+    assert.match(content, /if \(!access\) return <RestrictedAccess/);
+    assert.ok(content.indexOf("if (!access) return <RestrictedAccess") < lookup);
+    // The guest is looked up in the event the code belongs to, from the verified access.
+    assert.match(content, /getCheckInView\(access\.event\.id, token\)/);
     // The only thing awaited first is the route's own parameters, not anything about a guest.
-    const awaited = content.slice(0, session).match(/await[^;]*/g) ?? [];
-    // (The trailing "await " is the session check's own.)
-    assert.deepEqual(awaited, ["await params", "await "], "only the address itself comes before the check");
+    const awaited = content.slice(0, event).match(/await[^;]*/g) ?? [];
+    assert.deepEqual(awaited, ["await params", "await "], "only the address itself comes before the lookups");
   });
 
   it("shows a visitor who isn't an admin a page that has no guest data in it, for any address", () => {
@@ -43,15 +47,19 @@ describe("who can see a guest at the door", () => {
     assert.doesNotMatch(code, /@\/lib\/data|getCheckInView|prisma|guest/i);
     // Only the address is used, and only to make a sign-in link when it is shaped like a real code.
     assert.match(restricted, /isCheckInToken\(token\)/);
+    // It is the same page whoever it is for, apart from a hint that they are already signed in.
+    assert.doesNotMatch(code, /event\./i);
   });
 
   it("only offers sign-in a way back to a check-in address", () => {
     const gate = read("components/app/admin/login-gate.tsx");
     assert.match(gate, /safeReturnPath\(params\.next\)/);
-    assert.match(gate, /const access = await getCheckInSession\(\);\s*if \(access\) redirect\(next \?\? homeFor\(access\.role\)\)/);
+    // Already signed in: where they go (or the form) is decided by lib/login-redirect.ts, from their role in the event in the link.
+    assert.match(gate, /afterVisitingLogin\(\{ signedIn, slug, next, role: access\?\.role \}\)/);
+    assert.match(gate, /const access = signedIn && slug \? await getEventAccess\(slug, EVENT_ROLE\.CHECK_IN\) : null;/);
     assert.match(
       read("components/app/admin/login-form.tsx"),
-      /callbackURL: next \?\? "\/admin"/,
+      /callbackURL: next \?\? \(eventSlug \? routes\.admin\(eventSlug\) : routes\.adminHome\)/,
     );
   });
 
@@ -66,30 +74,26 @@ describe("who can let a guest in", () => {
   const action = read("lib/actions/check-in.ts");
   const data = read("lib/data/check-in.ts");
 
-  it("verifies an admin or check-in session first, and nothing else before it is awaited", () => {
-    const session = action.indexOf("await getCheckInSession()");
+  it("works out the code's event and who may act in it first, and reads nothing about the guest before", () => {
+    const event = action.indexOf("getEventOfCheckInToken(token)");
+    const access = action.indexOf("getAccessIn(event, EVENT_ROLE.CHECK_IN)");
     const check = action.indexOf("checkInGuest(");
-    assert.ok(session >= 0 && check > session);
-    assert.match(
-      action,
-      /if \(!session\) return \{ outcome: "unauthorized" \}/,
-    );
-    assert.doesNotMatch(
-      action.slice(
-        action.indexOf("{", action.indexOf("export async function")),
-        session,
-      ),
-      /await/,
-    );
+    assert.ok(event >= 0 && access > event && check > access);
+    assert.match(action, /if \(!access\) return \{ outcome: "unauthorized" \}/);
+    // A code of another event and one that is nobody's are refused alike.
+    assert.match(action, /const access = event \? await getAccessIn\(event, EVENT_ROLE\.CHECK_IN\) : null;/);
+    // Nobody is let in to an event that has ended.
+    assert.match(action, /if \(!eventAllowsWrites\(access\.event, access\.user\)\) return \{ outcome: "error", message: eventNotEditableReason\(access\.event\) \};/);
+    assert.ok(action.indexOf("eventAllowsWrites(") < check, "the event is checked before anyone is let in");
   });
 
-  it("takes only the token from the browser: the admin is the verified session's, not a parameter", () => {
+  it("takes only the token from the browser: the event and the admin are the verified ones, not parameters", () => {
     assert.match(
       action,
       /export async function confirmCheckInAction\(token: string\)/,
     );
-    // The event comes from the server too (getCurrentEvent until event addresses exist).
-    assert.match(action, /checkInGuest\(\(await getCurrentEvent\(\)\)\.id, token, session\.user\.id\)/);
+    // The guest is checked in within the event the code belongs to, by the person verified in it.
+    assert.match(action, /checkInGuest\(access\.event\.id, token, access\.user\.id\)/);
     // No guest id, admin, status or time is accepted from the request.
     assert.doesNotMatch(action, /formData|adminEmail|checkedIn(At|By)\s*[:=]/);
   });
@@ -106,7 +110,7 @@ describe("who can let a guest in", () => {
   it("refreshes the dashboard only when the check-in really happened, and shows a failure as one", () => {
     assert.match(
       action,
-      /if \(result\.outcome === "checked-in"\) revalidatePath\("\/admin"\)/,
+      /if \(result\.outcome === "checked-in"\) revalidatePath\(routes\.admin\(access\.event\.slug\)\)/,
     );
     assert.match(action, /outcome: "error"/);
   });
@@ -161,18 +165,22 @@ describe("where the token must not go", () => {
 describe("staff accounts, and who may manage them", () => {
   const actions = read("lib/actions/staff-accounts.ts");
 
-  it("makes every account action check for an active admin before anything else", () => {
+  it("makes every account action take the event's address and check for an admin of it before anything else", () => {
     const names = [...actions.matchAll(/export async function (\w+Action)\(/g)].map((m) => m[1]);
     assert.deepEqual(names.sort(), ["createAdminUserAction", "createCheckInUserAction", "resetStaffAccountPasswordAction", "setStaffAccountDisabledAction"]);
     for (const name of names) {
       const start = actions.indexOf(`function ${name}(`);
       const body = actions.slice(start, actions.indexOf("\nexport ", start + 1) >>> 0 || undefined);
+      assert.match(body.slice(0, body.indexOf("{")), /\bslug: string/, `${name} is given the event's address first`);
       // Adding an admin needs an owner; the rest an admin (lib/staff-accounts.ts narrows it further).
-      const required = name === "createAdminUserAction" ? "await requireOwner()" : "await requireAdmin()";
+      const role = name === "createAdminUserAction" ? "EVENT_ROLE.OWNER" : "EVENT_ROLE.ADMIN";
+      const required = `await gate(slug, ${role})`;
       const check = body.indexOf(required);
       assert.ok(check > 0, `${name} checks ${required}`);
-      assert.doesNotMatch(body.slice(0, check), /await\s+[A-Za-z]/, `${name} awaits nothing first`);
+      assert.doesNotMatch(body.slice(body.indexOf("{"), check), /await\s+[A-Za-z]/, `${name} awaits nothing first`);
     }
+    // The gate also refuses an event that can't be changed.
+    assert.match(actions, /requireEventWrite\(typeof slug === "string" \? slug : "", min\)/);
   });
 
   it("hands the acting admin's own headers and the event to the library, which checks their role in it again", () => {
@@ -184,11 +192,10 @@ describe("staff accounts, and who may manage them", () => {
       assert.ok(actions.includes(call), call);
     }
     // The event comes from the admin's verified access, never from the browser.
-    assert.match(actions, /const \{ event \} = await requireAdmin\(\);/);
-    assert.match(actions, /const \{ event \} = await requireOwner\(\);/);
+    assert.match(actions, /const \{ event \} = checked;/);
     // The role of a new account is fixed by which action was called, never sent by the browser.
-    assert.match(actions, /createCheckInUserAction[\s\S]*?return create\(event, EVENT_ROLE\.CHECK_IN, input\)/);
-    assert.match(actions, /createAdminUserAction[\s\S]*?return create\(event, EVENT_ROLE\.ADMIN, input\)/);
+    assert.match(actions, /createCheckInUserAction[\s\S]*?return create\(checked\.event, EVENT_ROLE\.CHECK_IN, input\)/);
+    assert.match(actions, /createAdminUserAction[\s\S]*?return create\(checked\.event, EVENT_ROLE\.ADMIN, input\)/);
 
     const lib = read("lib/staff-accounts.ts");
     // An event's staff are never managed through Better Auth's admin API: it knows nothing about events.
@@ -224,7 +231,7 @@ describe("staff accounts, and who may manage them", () => {
   });
 
   it("only shows a check-in account the check-in pages: its home needs the check-in permission", () => {
-    assert.match(read("components/app/check-in/check-in-home.tsx"), /await requireCheckIn\(\)/);
+    assert.match(read("components/app/check-in/check-in-home.tsx"), /requireEventRole\(slug, EVENT_ROLE\.CHECK_IN\)/);
     const home = read("components/app/check-in/check-in-home.tsx");
     assert.doesNotMatch(home, /@\/lib\/data|prisma|getCheckInView/, "it reads no guest data at all");
   });

@@ -6,6 +6,7 @@ import { Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/app/admin/confirm-dialog";
 import { NameDialog } from "@/components/app/admin/hosts/name-dialog";
+import { routes } from "@/lib/routes";
 import { useHostAction } from "@/components/app/admin/hosts/use-host-action";
 import { Button } from "@/components/ui/button";
 import { deleteHostAction, renameHostAction, setHostAcceptingRequestsAction } from "@/lib/actions/hosts";
@@ -17,7 +18,7 @@ export function HostActions({
   host: { id: string; name: string; acceptingRequests: boolean; guestRecords: number; tables: number };
 }) {
   const [dialog, setDialog] = useState<"rename" | "hide" | "delete" | null>(null);
-  const { pending, run } = useHostAction();
+  const { pending, run, slug } = useHostAction();
   const router = useRouter();
   const canDelete = host.guestRecords === 0 && host.tables === 0;
 
@@ -35,7 +36,7 @@ export function HostActions({
           size="sm"
           variant="outline"
           disabled={pending}
-          onClick={() => run(() => setHostAcceptingRequestsAction(host.id, true))}
+          onClick={() => run(() => setHostAcceptingRequestsAction(slug, host.id, true))}
         >
           <Eye aria-hidden /> Show on public page
         </Button>
@@ -59,7 +60,7 @@ export function HostActions({
         submitLabel="Rename"
         initialName={host.name}
         pending={pending}
-        onSubmit={(name) => run(() => renameHostAction(host.id, name), () => setDialog(null))}
+        onSubmit={(name) => run(() => renameHostAction(slug, host.id, name), () => setDialog(null))}
       />
       <ConfirmDialog
         open={dialog === "hide"}
@@ -68,7 +69,7 @@ export function HostActions({
         description="It disappears from the public page and its link stops taking requests. Its guests, cards, tables and check-ins are all kept, and admins can still add guests to it. You can show it again at any time."
         confirmLabel="Hide host"
         cancelLabel="Keep it visible"
-        onConfirm={() => run(() => setHostAcceptingRequestsAction(host.id, false))}
+        onConfirm={() => run(() => setHostAcceptingRequestsAction(slug, host.id, false))}
       />
       <ConfirmDialog
         open={dialog === "delete"}
@@ -77,7 +78,7 @@ export function HostActions({
         description="It has no guests and no tables, so nothing else is lost. This can't be undone."
         confirmLabel="Delete host"
         cancelLabel="Keep host"
-        onConfirm={() => run(() => deleteHostAction(host.id), () => router.push("/admin/hosts"))}
+        onConfirm={() => run(() => deleteHostAction(slug, host.id), () => router.push(routes.adminHosts(slug)))}
       />
     </div>
   );

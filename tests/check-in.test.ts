@@ -697,22 +697,22 @@ describe("the check-in filter in the address", () => {
 
   it("is read only on the Approved tab, and anything else means everyone", () => {
     assert.equal(
-      parseFilters({ status: "approved", checkin: "checked-in" }, hosts)
+      parseFilters("test-event", { status: "approved", checkin: "checked-in" }, hosts)
         .checkIn,
       "checked-in",
     );
     assert.equal(
-      parseFilters({ status: "approved", checkin: "not-checked-in" }, hosts)
+      parseFilters("test-event", { status: "approved", checkin: "not-checked-in" }, hosts)
         .checkIn,
       "not-checked-in",
     );
-    assert.equal(parseFilters({ status: "approved" }, hosts).checkIn, "all");
+    assert.equal(parseFilters("test-event", { status: "approved" }, hosts).checkIn, "all");
     assert.equal(
-      parseFilters({ status: "approved", checkin: "nonsense" }, hosts).checkIn,
+      parseFilters("test-event", { status: "approved", checkin: "nonsense" }, hosts).checkIn,
       "all",
     );
     assert.equal(
-      parseFilters({ status: "approved", checkin: ["checked-in"] }, hosts)
+      parseFilters("test-event", { status: "approved", checkin: ["checked-in"] }, hosts)
         .checkIn,
       "all",
     );
@@ -724,7 +724,7 @@ describe("the check-in filter in the address", () => {
       undefined,
     ]) {
       assert.equal(
-        parseFilters({ status, checkin: "checked-in" }, hosts).checkIn,
+        parseFilters("test-event", { status, checkin: "checked-in" }, hosts).checkIn,
         "all",
         String(status),
       );
@@ -733,6 +733,7 @@ describe("the check-in filter in the address", () => {
 
   it("goes into the address only on the Approved tab, keeping the host and page", () => {
     const base = {
+      slug: "test-event",
       status: "approved",
       host: "host-01",
       checkIn: "checked-in",
@@ -740,15 +741,15 @@ describe("the check-in filter in the address", () => {
     } as const;
     assert.equal(
       dashboardHref(base),
-      "/admin?status=approved&host=host-01&checkin=checked-in&page=2",
+      "/admin/test-event?status=approved&host=host-01&checkin=checked-in&page=2",
     );
     assert.equal(
       dashboardHref({ ...base, checkIn: "all" }),
-      "/admin?status=approved&host=host-01&page=2",
+      "/admin/test-event?status=approved&host=host-01&page=2",
     );
     assert.equal(
       dashboardHref({ ...base, status: "rejected" }),
-      "/admin?status=rejected&host=host-01&page=2",
+      "/admin/test-event?status=rejected&host=host-01&page=2",
       "dropped off the Approved tab",
     );
   });

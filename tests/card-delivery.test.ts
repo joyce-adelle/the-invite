@@ -316,7 +316,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
 
       const result = await approveInvitation(EVENT, guest.id, via(mailer));
 
-      assert.deepEqual(result.delivery, { status: "NOT_EMAILED" });
+      assert.deepEqual(result.delivery, { status: "NOT_EMAILED", reason: "ADMIN_ADDED" });
       assert.equal(mailer.calls.length, 0, "nothing was sent");
       const stored = await fresh(guest.id);
       assert.equal(stored.status, "APPROVED");
@@ -334,7 +334,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
 
       const moved = await moveInvitationTable(EVENT, guest.id, table, via(mailer));
 
-      assert.deepEqual(moved.delivery, { status: "NOT_EMAILED" });
+      assert.deepEqual(moved.delivery, { status: "NOT_EMAILED", reason: "ADMIN_ADDED" });
       assert.equal(mailer.calls.length, 0);
       assert.equal((await fresh(guest.id)).tableNumber, table);
 

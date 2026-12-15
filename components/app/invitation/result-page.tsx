@@ -1,6 +1,8 @@
 import { BackLink } from "@/components/common/back-link";
+import { EventEnded } from "@/components/app/invitation/event-ended";
 import { getPublicHost } from "@/lib/data/hosts";
-import { getCurrentEvent } from "@/lib/data/events";
+import { findPublicEvent } from "@/lib/public-event";
+import { routes } from "@/lib/routes";
 import { notFound } from "next/navigation";
 
 /**
@@ -12,17 +14,19 @@ export default async function ResultPage({
   params,
   children,
 }: {
-  params: PageProps<"/invite/[hostId]">["params"];
+  params: PageProps<"/e/[slug]/invite/[hostSlug]">["params"];
   children: React.ReactNode;
 }) {
-  // The address segment is the host's slug (the folder is still called [hostId] until PR 3 moves it).
-  const { hostId: hostSlug } = await params;
-  const host = await getPublicHost((await getCurrentEvent()).id, hostSlug);
+  const { slug, hostSlug } = await params;
+  const event = await findPublicEvent(slug);
+  if (!event) notFound();
+  if (event.status !== "PUBLISHED") return <EventEnded name={event.name} />;
+  const host = await getPublicHost(event.id, hostSlug);
   if (!host) notFound();
 
   return (
     <>
-      <BackLink href="/">Back</BackLink>
+      <BackLink href={routes.event(slug)}>Back</BackLink>
       <div className="rounded-2xl border border-gold/30 border-t-gold bg-card/90 p-6 shadow-md backdrop-blur-sm sm:p-8">
         {children}
       </div>

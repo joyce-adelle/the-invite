@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 
 import { NameDialog } from "@/components/app/admin/hosts/name-dialog";
+import { routes } from "@/lib/routes";
 import { useHostAction } from "@/components/app/admin/hosts/use-host-action";
 import { Button } from "@/components/ui/button";
 import { createHostAction } from "@/lib/actions/hosts";
@@ -12,7 +13,7 @@ import { createHostAction } from "@/lib/actions/hosts";
 /** Adds a host, then opens its page so tables can be given to it. */
 export function AddHostButton() {
   const [open, setOpen] = useState(false);
-  const { pending, run } = useHostAction();
+  const { pending, run, slug } = useHostAction();
   const router = useRouter();
 
   return (
@@ -29,10 +30,10 @@ export function AddHostButton() {
         pending={pending}
         onSubmit={(name) =>
           run(
-            () => createHostAction(name),
+            () => createHostAction(slug, name),
             (result) => {
               setOpen(false);
-              if (result.hostId) router.push(`/admin/hosts/${result.hostId}`);
+              if (result.hostId) router.push(routes.adminHost(slug, result.hostId));
             },
           )
         }

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { useEvent } from "@/components/app/event-context";
 import { ChangeTableDialog } from "@/components/app/admin/change-table-dialog";
 import { ConfirmDialog } from "@/components/app/admin/confirm-dialog";
 import { DownloadCardButton } from "@/components/app/admin/download-card-button";
@@ -56,6 +57,7 @@ export function GuestActions({
   tables: TableOccupancy[];
   hosts: { id: string; name: string }[];
 }) {
+  const { slug, emailEnabled } = useEvent();
   const [busy, startTransition] = useTransition();
   const [running, setRunning] = useState<string | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
@@ -131,16 +133,19 @@ export function GuestActions({
             <DropdownMenuItem onSelect={() => setDialog("table")}>
               <ArrowRightLeft aria-hidden /> Change table
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() =>
-                perform("resend", () => resendAccessCardAction(guest.id))
-              }
-            >
-              <MailPlus aria-hidden />
-              {guest.cardStatus === CardStatus.NOT_SENT
-                ? "Send access card"
-                : "Resend access card"}
-            </DropdownMenuItem>
+            {/* An event that doesn't email cards has nothing to send: its cards are downloaded. */}
+            {emailEnabled && (
+              <DropdownMenuItem
+                onSelect={() =>
+                  perform("resend", () => resendAccessCardAction(slug, guest.id))
+                }
+              >
+                <MailPlus aria-hidden />
+                {guest.cardStatus === CardStatus.NOT_SENT
+                  ? "Send access card"
+                  : "Resend access card"}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
@@ -162,7 +167,7 @@ export function GuestActions({
           onSubmit={(tableNumber) =>
             perform(
               "table",
-              () => changeGuestTableAction(guest.id, tableNumber),
+              () => changeGuestTableAction(slug, guest.id, tableNumber),
               () => setDialog(null),
             )
           }
@@ -175,7 +180,7 @@ export function GuestActions({
           description="Their seat and place with the host are freed straight away, and the table can go to someone else. The record is kept, you can approve them again later, and they are not emailed."
           confirmLabel="Cancel invitation"
           cancelLabel="Keep invitation"
-          onConfirm={() => perform("cancel", () => cancelGuestAction(guest.id))}
+          onConfirm={() => perform("cancel", () => cancelGuestAction(slug, guest.id))}
         />
       </div>
     );
@@ -185,7 +190,7 @@ export function GuestActions({
     <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:justify-end">
       <Button
         size="sm"
-        onClick={() => perform("approve", () => approveGuestAction(guest.id))}
+        onClick={() => perform("approve", () => approveGuestAction(slug, guest.id))}
         disabled={busy}
       >
         {running === "approve" ? (
@@ -218,7 +223,7 @@ export function GuestActions({
             description="No email is sent to them. You can still approve the request later."
             confirmLabel="Reject request"
             cancelLabel="Go back"
-            onConfirm={() => perform("reject", () => rejectGuestAction(guest.id))}
+            onConfirm={() => perform("reject", () => rejectGuestAction(slug, guest.id))}
           />
         </>
       )}

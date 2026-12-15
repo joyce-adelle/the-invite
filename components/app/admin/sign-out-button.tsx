@@ -6,9 +6,10 @@ import { Loader2, LogOut } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
+import { routes } from "@/lib/routes";
 
-/** `showName: false` when the name is already shown nearby. */
-export function SignOutButton({ name, showName = true }: { name: string; showName?: boolean }) {
+/** Signs out and goes back to the sign-in page (the event's, when given). `showName: false` when the name is already shown nearby. */
+export function SignOutButton({ name, event, showName = true }: { name: string; event?: string; showName?: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -17,7 +18,7 @@ export function SignOutButton({ name, showName = true }: { name: string; showNam
     try {
       await authClient.signOut();
     } finally {
-      router.replace("/admin/login");
+      router.replace(routes.login({ event }));
       router.refresh();
     }
   }

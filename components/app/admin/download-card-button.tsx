@@ -1,5 +1,7 @@
 "use client";
 
+import { useEvent } from "@/components/app/event-context";
+import { routes } from "@/lib/routes";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
@@ -20,16 +22,17 @@ async function readMessage(response: Response, fallback: string): Promise<string
 /** Downloads the guest's access card PDF straight from the server. */
 export function DownloadCardButton({ guest, disabled }: { guest: AdminGuest; disabled?: boolean }) {
   const router = useRouter();
+  const { slug } = useEvent();
   const [downloading, setDownloading] = useState(false);
 
   async function download() {
     setDownloading(true);
     try {
-      const response = await fetch(`/admin/guests/${guest.id}/access-card`);
+      const response = await fetch(routes.adminGuestCard(slug, guest.id));
 
       // An expired session is redirected to the login page.
       if (response.redirected) {
-        router.push("/admin/login");
+        router.push(routes.login({ event: slug }));
         return;
       }
       if (!response.ok) {

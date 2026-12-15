@@ -26,6 +26,7 @@ import {
   setStaffAccountDisabledAction,
   type StaffAccountActionResult,
 } from "@/lib/actions/staff-accounts";
+import { useEvent } from "@/components/app/event-context";
 import { EVENT_ROLE, type CreatableRole } from "@/lib/roles";
 import { parsePassword } from "@/lib/validation/account";
 
@@ -50,13 +51,14 @@ export function AccountActions({
 }: {
   user: { id: string; username: string; disabled: boolean; role: CreatableRole };
 }) {
+  const { slug } = useEvent();
   const [busy, startTransition] = useTransition();
   const [dialog, setDialog] = useState<"disable" | "password" | null>(null);
 
   function setDisabled(disabled: boolean) {
     startTransition(async () => {
       try {
-        const result = await setStaffAccountDisabledAction(user.id, disabled);
+        const result = await setStaffAccountDisabledAction(slug, user.id, disabled);
         if (result.ok) toast.success(result.message);
         else toast.error(result.message, { duration: 8000 });
       } catch (error) {
@@ -116,6 +118,7 @@ export function AccountActions({
 }
 
 function ResetForm({ userId, onDone }: { userId: string; onDone: () => void }) {
+  const { slug } = useEvent();
   const [pending, startTransition] = useTransition();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string>();
@@ -132,7 +135,7 @@ function ResetForm({ userId, onDone }: { userId: string; onDone: () => void }) {
     startTransition(async () => {
       let result: StaffAccountActionResult;
       try {
-        result = await resetStaffAccountPasswordAction(userId, parsed.data);
+        result = await resetStaffAccountPasswordAction(slug, userId, parsed.data);
       } catch (error) {
         if (!isRedirectError(error)) setError(OFFLINE);
         return;

@@ -475,7 +475,7 @@ describe(
 describe("who can manage hosts", () => {
   const actions = readFileSync("lib/actions/hosts.ts", "utf8");
 
-  it("makes every host action check for an active owner before anything else", () => {
+  it("makes every host action take the event's address and check for an owner of it before anything else", () => {
     const names = [...actions.matchAll(/export async function (\w+Action)\(/g)].map((m) => m[1]);
     assert.deepEqual(names.sort(), [
       "assignTableAction",
@@ -490,26 +490,29 @@ describe("who can manage hosts", () => {
       const start = actions.indexOf(`function ${name}(`);
       const next = actions.indexOf("\nexport ", start + 1);
       const body = actions.slice(start, next < 0 ? undefined : next);
-      const check = body.indexOf("await requireOwner()");
+      assert.match(body.slice(0, body.indexOf("{")), /\bslug: string/, `${name} is given the event's address first`);
+      const check = body.indexOf("await gate(slug)");
       assert.ok(check > 0, `${name} checks for an owner`);
-      assert.doesNotMatch(body.slice(0, check), /await\s+[A-Za-z]/, `${name} awaits nothing first`);
+      assert.doesNotMatch(body.slice(body.indexOf("{"), check), /await\s+[A-Za-z]/, `${name} awaits nothing first`);
     }
+    // The gate asks for an owner of the event, and for an event that can still be changed.
+    assert.match(actions, /requireEventWrite\(typeof slug === "string" \? slug : "", EVENT_ROLE\.OWNER\)/);
   });
 
-  it("checks for an owner on both pages before reading anything", () => {
+  it("checks for an owner of the event on both pages before reading anything", () => {
     for (const file of ["components/app/admin/hosts/hosts-overview.tsx", "components/app/admin/hosts/host-detail.tsx"]) {
       const source = readFileSync(file, "utf8");
-      const check = source.indexOf("await requireOwner()");
+      const check = source.indexOf("requireEventRole(slug, EVENT_ROLE.OWNER)");
       const read = source.search(/await getHost(sOverview|Summary)\(/);
-      assert.ok(check > 0 && read > check, `${file}: the admin is checked before the hosts are read`);
+      assert.ok(check > 0 && read > check, `${file}: the owner is checked before the hosts are read`);
     }
-    assert.doesNotMatch(actions, /requireAdmin\(\)/, "no host action settles for an ordinary admin");
+    assert.doesNotMatch(actions, /EVENT_ROLE\.ADMIN/, "no host action settles for an ordinary admin");
   });
 
-  it("makes requireOwner() refuse an ordinary admin, not just a signed-out visitor", () => {
+  it("sends an admin who opens an owner page back to the event's dashboard, not away", () => {
     const session = readFileSync("lib/admin-session.ts", "utf8");
-    const body = session.slice(session.indexOf("export async function requireOwner"));
-    assert.match(body, /const access = await requireAdmin\(\);\s*if \(access\.role !== EVENT_ROLE\.OWNER\) redirect\("\/admin"\);/);
+    const body = session.slice(session.indexOf("export async function requireEventRole"), session.indexOf("export async function requireEventWrite"));
+    assert.match(body, /redirect\(atLeast\(some\.role, EVENT_ROLE\.ADMIN\) \? routes\.admin\(slug\) : homeFor\(some\.role, slug\)\)/);
   });
 
   it("shows host management links only to owners", () => {

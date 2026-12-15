@@ -259,7 +259,7 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       assert.equal(role, EVENT_ROLE.CHECK_IN);
       assert.equal(atLeast(role, EVENT_ROLE.ADMIN), false);
       assert.equal(atLeast(role, EVENT_ROLE.CHECK_IN), true);
-      assert.equal(homeFor(role), "/check-in");
+      assert.equal(homeFor(role, EVENT_SLUG), "/check-in/event/test-staff-accounts");
       assert.equal(isPlatformSuperAdmin((await sessionOf(door))!.user), false);
     });
 
@@ -427,7 +427,7 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       const role = await roleOf(boss2);
       assert.equal(atLeast(role, EVENT_ROLE.ADMIN), true);
       assert.equal(atLeast(role, EVENT_ROLE.OWNER), false);
-      assert.equal(homeFor(role), "/admin");
+      assert.equal(homeFor(role, EVENT_SLUG), "/admin/test-staff-accounts");
       assert.equal(isPlatformSuperAdmin((await sessionOf(boss2))!.user), false);
       // It can make check-in accounts, but not admins: only an owner can.
       await createCheckInUser(boss2, { username: "tcu_by_boss2", password: PASSWORD });
@@ -526,7 +526,7 @@ describe("an event's staff accounts", { skip: !isLocal && "DATABASE_URL is not a
       assert.equal(session.user.role, PLATFORM_ROLE.SUPER_ADMIN);
       assert.equal(isPlatformSuperAdmin(session.user), true);
       assert.equal(await roleIn(session.user, event.id), EVENT_ROLE.OWNER);
-      assert.equal(homeFor(EVENT_ROLE.OWNER), "/admin");
+      assert.equal(homeFor(EVENT_ROLE.OWNER, EVENT_SLUG), "/admin/test-staff-accounts");
 
       const row = await prisma.user.findUniqueOrThrow({
         where: { id: session.user.id },

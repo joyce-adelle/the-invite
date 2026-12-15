@@ -11,16 +11,17 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dashboardHref } from "@/lib/admin-filters";
-import { requireOwner } from "@/lib/admin-session";
+import { requireEventRole } from "@/lib/admin-session";
+import { EVENT_ROLE } from "@/lib/roles";
+import { routes } from "@/lib/routes";
 import { getHostSummary } from "@/lib/data/host-admin";
-import { getCurrentEvent } from "@/lib/data/events";
 import { cn } from "@/lib/utils";
 
-/** Super admins only: one host's overview, its tables, and everything that can be changed about it. */
-export async function HostDetail({ params }: { params: PageProps<"/admin/hosts/[id]">["params"] }) {
-  await requireOwner();
-  const { id } = await params;
-  const found = await getHostSummary((await getCurrentEvent()).id, id);
+/** Owners only: one host's overview, its tables, and everything that can be changed about it. */
+export async function HostDetail({ params }: { params: PageProps<"/admin/[slug]/hosts/[id]">["params"] }) {
+  const { slug, id } = await params;
+  const { event } = await requireEventRole(slug, EVENT_ROLE.OWNER);
+  const found = await getHostSummary(event.id, id);
   if (!found) notFound();
   const { host, overview } = found;
 
@@ -40,7 +41,7 @@ export async function HostDetail({ params }: { params: PageProps<"/admin/hosts/[
     <div className="space-y-10">
       <PageHeader
         eyebrow={
-          <Link href="/admin/hosts" className="inline-flex items-center gap-1 hover:text-primary">
+          <Link href={routes.adminHosts(slug)} className="inline-flex items-center gap-1 hover:text-primary">
             <ArrowLeft className="size-3" aria-hidden /> Hosts
           </Link>
         }
@@ -54,7 +55,7 @@ export async function HostDetail({ params }: { params: PageProps<"/admin/hosts/[
             )}
           </span>
         }
-        description={`Web address: /invite/${host.slug}`}
+        description={`Web address: ${routes.invite(slug, host.slug)}`}
         actions={
           <HostActions
             host={{
@@ -81,7 +82,7 @@ export async function HostDetail({ params }: { params: PageProps<"/admin/hosts/[
       </dl>
 
       <Link
-        href={dashboardHref({ status: "all", host: host.id, checkIn: "all", page: 1 })}
+        href={dashboardHref({ slug, status: "all", host: host.id, checkIn: "all", page: 1 })}
         className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
       >
         <Users aria-hidden /> View guests

@@ -17,7 +17,9 @@ export type GuestErrorCode =
   /** The requested (or every) table for the host is full. */
   | "TABLE_FULL"
   /** The table number isn't one of the guest's host's tables. */
-  | "UNKNOWN_TABLE";
+  | "UNKNOWN_TABLE"
+  /** The guest's event doesn't email cards, so there is nothing to send. */
+  | "EMAIL_OFF";
 
 export class GuestError extends Error {
   name = "GuestError";

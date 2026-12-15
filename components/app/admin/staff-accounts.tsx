@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requireAdmin } from "@/lib/admin-session";
+import { requireEventRole } from "@/lib/admin-session";
+import { routes } from "@/lib/routes";
 import { EVENT_ROLE } from "@/lib/roles";
 import { listStaffAccounts, type StaffAccount } from "@/lib/staff-accounts";
 import { cn } from "@/lib/utils";
@@ -20,8 +21,9 @@ import { cn } from "@/lib/utils";
  * own account here. The server enforces all of it (lib/staff-accounts.ts); this
  * only hides what it would refuse.
  */
-export async function StaffAccounts() {
-  const { user: me, event, role } = await requireAdmin();
+export async function StaffAccounts({ params }: { params: PageProps<"/admin/[slug]/accounts">["params"] }) {
+  const { slug } = await params;
+  const { user: me, event, role } = await requireEventRole(slug, EVENT_ROLE.ADMIN);
   const owner = role === EVENT_ROLE.OWNER;
   const [admins, checkIns] = await Promise.all([
     listStaffAccounts(event.id, "admins"),
@@ -34,7 +36,7 @@ export async function StaffAccounts() {
         title="Staff accounts"
         description="Who can sign in to this event: owners and admins who run it, and check-in users for the door."
         actions={
-          <Link href="/admin" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+          <Link href={routes.admin(slug)} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
             <ArrowLeft aria-hidden /> Dashboard
           </Link>
         }
@@ -42,7 +44,7 @@ export async function StaffAccounts() {
 
       <p className="-mt-6 text-sm text-muted-foreground">
         Staff sign in at{" "}
-        <code className="rounded bg-muted px-1.5 py-0.5 text-foreground">/admin/login?event={event.slug}</code> with their
+        <code className="rounded bg-muted px-1.5 py-0.5 text-foreground">{routes.login({ event: event.slug })}</code> with their
         username and password. Their event is <span className="font-medium text-foreground">{event.slug}</span>.
       </p>
 

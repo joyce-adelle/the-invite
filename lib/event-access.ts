@@ -30,11 +30,25 @@ export async function roleIn(user: AccessUser & { id: string }, eventId: string)
   return member?.role ?? null;
 }
 
+/** Why a change is refused to an event that isn't live, in words that fit its status. Shown as it is. */
+export function eventNotEditableReason(event: Pick<Event, "status">): string {
+  return event.status === "DRAFT"
+    ? "This event isn't open yet: it can't be changed until it is published."
+    : "This event has ended and can't be changed.";
+}
+
+/**
+ * Whether the event can be changed by this person: while it is live
+ * (PUBLISHED). An ended event is read-only for everyone, and a draft only the
+ * platform super admin can change, until organisers can publish.
+ */
+export function eventAllowsWrites(event: Pick<Event, "status">, user: AccessUser): boolean {
+  return event.status === "PUBLISHED" || (event.status === "DRAFT" && isPlatformSuperAdmin(user));
+}
+
 /**
  * The session's standing in the event, if it has at least `min`. With
- * `write`, also only while the event is live (PUBLISHED): an ended event is
- * read-only for everyone, and a draft only for a platform super admin until
- * organisers can publish.
+ * `write`, also only if the event can be changed by them (`eventAllowsWrites`).
  */
 export async function accessFor(
   session: Session | null,
@@ -45,9 +59,7 @@ export async function accessFor(
   if (!session) return null;
   const role = await roleIn(session.user, event.id);
   if (!atLeast(role, min)) return null;
-  if (write && event.status !== "PUBLISHED" && !(event.status === "DRAFT" && isPlatformSuperAdmin(session.user))) {
-    return null;
-  }
+  if (write && !eventAllowsWrites(event, session.user)) return null;
   return { ...session, event, role: role! };
 }
 

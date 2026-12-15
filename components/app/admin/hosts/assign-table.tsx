@@ -25,7 +25,7 @@ export function AssignTableToHost({
   label?: string;
 }) {
   const [choice, setChoice] = useState<string>("");
-  const { pending, run } = useHostAction();
+  const { pending, run, slug } = useHostAction();
   const options = hosts.filter((h) => h.id !== currentHostId);
 
   return (
@@ -49,7 +49,7 @@ export function AssignTableToHost({
         disabled={!choice || pending}
         onClick={() =>
           run(
-            () => assignTableAction(tableNumber, choice === NOBODY ? null : choice),
+            () => assignTableAction(slug, tableNumber, choice === NOBODY ? null : choice),
             () => setChoice(""),
           )
         }
@@ -64,7 +64,7 @@ export function AssignTableToHost({
 /** Gives one of the free tables to this host. */
 export function AddTableToHost({ hostId, free }: { hostId: string; free: { number: number; cardType: string }[] }) {
   const [choice, setChoice] = useState<string>("");
-  const { pending, run } = useHostAction();
+  const { pending, run, slug } = useHostAction();
 
   if (free.length === 0) {
     return <p className="text-sm text-muted-foreground">No free tables. Give one up from another host, or add tables in Table settings.</p>;
@@ -86,7 +86,7 @@ export function AddTableToHost({ hostId, free }: { hostId: string; free: { numbe
       <Button
         size="sm"
         disabled={!choice || pending}
-        onClick={() => run(() => assignTableAction(Number(choice), hostId), () => setChoice(""))}
+        onClick={() => run(() => assignTableAction(slug, Number(choice), hostId), () => setChoice(""))}
       >
         {pending && <Loader2 className="animate-spin" aria-hidden />}
         Add table

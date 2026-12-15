@@ -11,7 +11,9 @@ export function deliveryMessage(
   email: string,
 ): string | { message: string; notice: true } {
   if (delivery.status === "NOT_EMAILED") {
-    return `${done}. No email was sent. Download their access card, or use “Send access card” to email it.`;
+    return delivery.reason === "EMAIL_OFF"
+      ? `${done}. This event doesn't email access cards: download their card from the guest list and share it.`
+      : `${done}. No email was sent. Download their access card, or use “Send access card” to email it.`;
   }
   if (delivery.status === "FAILED") {
     return {

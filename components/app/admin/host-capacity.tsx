@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Settings2 } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
+import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,11 +13,13 @@ import type { DashboardCounts } from "@/lib/data/guests";
  * are taken by printed cards, so they're shown separately and never counted as
  * free. Pending requests are not counted as used.
  */
-/** `canManage`: a super admin, who gets a link to each host's page. */
+/** `canManage`: an owner, who gets a link to each host's page. */
 export function HostCapacity({
+  slug,
   hosts,
   canManage,
 }: {
+  slug: string;
   hosts: DashboardCounts["hosts"];
   canManage: boolean;
 }) {
@@ -82,7 +85,7 @@ export function HostCapacity({
                   </span>
                   {canManage && (
                     <Link
-                      href={`/admin/hosts/${host.hostId}`}
+                      href={routes.adminHost(slug, host.hostId)}
                       className={cn(
                         buttonVariants({ variant: "ghost", size: "sm" }),
                         "-mr-2 h-7 px-2 text-xs",

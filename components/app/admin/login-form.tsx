@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import Field from "@/components/common/field";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import { routes } from "@/lib/routes";
 import { signInUsername } from "@/lib/validation/account";
 import { useEffect, useRef, useState } from "react";
 
@@ -62,7 +63,7 @@ export function LoginForm({ next, event }: { next?: string; event?: string }) {
       const { error } = await authClient.signIn.username({
         username,
         password,
-        callbackURL: next ?? "/admin",
+        callbackURL: next ?? (eventSlug ? routes.admin(eventSlug) : routes.adminHome),
       });
       if (error) {
         setError(

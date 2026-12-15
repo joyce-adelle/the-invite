@@ -15,7 +15,7 @@ import {
   type PDFPage,
 } from "pdf-lib";
 
-import { accessCard, event } from "@/config/event";
+import { accessCard } from "@/config/event";
 import {
   createAccessCardPdf,
   createGuestAccessCard,
@@ -469,6 +469,8 @@ describe("access card PDF", () => {
 const url = process.env.DATABASE_URL ?? "";
 const isLocal = /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
 const EVENT_SLUG = "test-access-card";
+// The event's name comes from the database, so the email names whatever the event is called.
+const EVENT_NAME = "Ìyá Test Party";
 let EVENT = "";
 
 
@@ -499,7 +501,7 @@ describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a l
   before(async () => {
     template = await PDFDocument.load(readFileSync(accessCard.templatePath));
     box = template.getPage(accessCard.overlayPageIndex).getCropBox();
-    EVENT = (await createTestEvent(EVENT_SLUG)).id;
+    EVENT = (await createTestEvent(EVENT_SLUG, { name: EVENT_NAME })).id;
     await prisma.host.create({
       data: { id: HOST_ID, eventId: EVENT, slug: HOST_ID, name: "Lovelace Family", capacity: 10, tables: { create: [{ number: 9101, capacity: 10 }] } },
     });
@@ -540,12 +542,12 @@ describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a l
       assert.equal(calls.length, 1);
       const { payload } = calls[0];
       assert.equal(payload.to, "ada@example.com");
-      assert.equal(payload.subject, `Your access card for ${event.name}`);
+      assert.equal(payload.subject, `Your access card for ${EVENT_NAME}`);
 
       // Everything the email must say: who, what, invited by, table, and keep the card.
       for (const body of [payload.text, payload.html]) {
         assert.match(body, /Dear Ada Lovelace,/);
-        assert.ok(body.includes(`delighted to welcome you to ${event.name}`));
+        assert.ok(body.includes(`delighted to welcome you to ${EVENT_NAME}`));
         assert.match(body, /Guest Type/);
         assert.match(body, /Lovelace Family/);
         assert.match(body, /Table 4/);

@@ -2,10 +2,11 @@ import Link from "next/link";
 import { SearchX } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
+import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 /** A code that doesn't belong to any invitation. Only an admin is pointed at the dashboard. */
-export function InvalidInvitation({ canManage }: { canManage: boolean }) {
+export function InvalidInvitation({ canManage, slug }: { canManage: boolean; slug: string }) {
   return (
     <div className="rounded-2xl border border-destructive/30 bg-card/90 p-6 shadow-md backdrop-blur-sm sm:p-8">
       <div role="alert" className="flex flex-col items-center py-4 text-center">
@@ -19,7 +20,7 @@ export function InvalidInvitation({ canManage }: { canManage: boolean }) {
           {canManage ? ", or look the guest up in the admin dashboard." : ", or ask an event administrator."}
         </p>
         {canManage && (
-          <Link href="/admin" className={cn(buttonVariants({ variant: "outline" }), "mt-8")}>
+          <Link href={routes.admin(slug)} className={cn(buttonVariants({ variant: "outline" }), "mt-8")}>
             Open the dashboard
           </Link>
         )}

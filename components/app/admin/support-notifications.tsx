@@ -1,5 +1,7 @@
 "use client";
 
+import { useEvent } from "@/components/app/event-context";
+import { routes } from "@/lib/routes";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 
@@ -34,12 +36,13 @@ export function SupportNotifications({
 }: {
   notifications: { open: number; latest: SupportNotificationItem[] } | null;
 }) {
+  const { slug } = useEvent();
   const open = notifications?.open ?? 0;
 
   if (!notifications) {
     return (
       <Button asChild variant="outline" size="icon-sm">
-        <Link href="/admin/support" aria-label="Help requests">
+        <Link href={routes.adminSupport(slug)} aria-label="Help requests">
           <Bell aria-hidden />
         </Link>
       </Button>
@@ -78,7 +81,7 @@ export function SupportNotifications({
         ) : (
           notifications.latest.map((item) => (
             <DropdownMenuItem key={item.id} asChild>
-              <Link href="/admin/support" className="flex flex-col items-start gap-1 py-2">
+              <Link href={routes.adminSupport(slug)} className="flex flex-col items-start gap-1 py-2">
                 <span className="flex w-full items-baseline justify-between gap-3">
                   <span className="truncate font-medium">{item.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">{item.receivedAt}</span>
@@ -94,7 +97,7 @@ export function SupportNotifications({
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/admin/support" className="justify-center font-medium text-primary">
+          <Link href={routes.adminSupport(slug)} className="justify-center font-medium text-primary">
             View all help requests
           </Link>
         </DropdownMenuItem>

@@ -179,6 +179,17 @@ As today, nobody can change their own account, an OWNER, or a platform super adm
 - **Migration fixes from the same review:** an account with no username (or an empty one) is left out of event #1, with no membership and no powers, instead of aborting the migration; and a database with no hosts gets no event #1, because the settings row an earlier migration creates doesn't count as data. `tests/migrations.test.ts` runs both migrations over awkward pre-event rows in a scratch database.
 - **Where an account is neither staff nor platform** (an organiser, from stage 5), it has no `ownerEventId`, may be a member of several events, and is listed in each but never changed from any of them (`managed: false`).
 
+### As built in PR 3 (where it differs from the above)
+
+- **Client components get the event from a context** (`useEvent()`, provided by the admin, door and public layouts after access is checked) instead of props, and call actions with its address as the first argument. The address only says *which* event: every action checks the person's role in it and that it can be changed before anything else, and nothing takes an event id from the browser.
+- **`requireEventRole(slug, min)`** redirects a signed-out visitor to that event's sign-in, someone with too little role to where theirs belongs, and treats a stranger and a missing event alike (not found). **`requireEventWrite`** adds the ended-event refusal as a message, not a redirect. `getCurrentEvent` and the old `requireAdmin` / `requireOwner` / `requireCheckIn` helpers are gone.
+- **A QR code still carries only its token.** `getEventOfCheckInToken` finds the event; the page and the action check the person's role in *that* event. A code of another event, one that is nobody's, and a stranger all get the same restricted page (a hint appears if they are signed in, the same for all three).
+- **Reserved addresses** (`login`, `hosts`, `accounts`, `support`, `guests`, `new`, `api`, `admin`, `e`, `check-in`, `invite`, `event`, `printed`, `progress`) are refused in code and by a database check (`20261215150000_event_slug_reserved`), because the redirects for event #1's old links and `/admin/login` sit beside event addresses.
+- **Dashboard filters carry their event** (`DashboardFilters.slug`) so the server components that build links need no extra props; dates are formatted in the event's time zone from the event context.
+- **The email switch has a reason on "not emailed"** (`ADMIN_ADDED` or `EMAIL_OFF`), and a manual send in an email-off event is refused with `EMAIL_OFF`. Bulk "download all cards" is still stage 3.
+- **From the PR 3 review:** a refusal says why for the event's status (`eventNotEditableReason`: an ended event "has ended", a draft "isn't open yet"), and admin and door pages show a status notice for a draft or ended event so nothing looks changeable and then fails. The sign-in page shows its form to a signed-in person who followed a guest's code with no event (`lib/login-redirect.ts`), so someone signed in to a different event can sign in as another account instead of being bounced back to the restricted page. `event:create` removes the draft it just made if the owner step fails.
+- **Left for later:** the card's design and venue text are still `config/event.ts`'s single design (stage 3 and 4); organisers can't make or publish events themselves (stage 5).
+
 ## 4. Addresses
 
 | Today | Stage 2 |

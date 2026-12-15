@@ -1,26 +1,11 @@
-import { event } from "@/config/event";
+"use client";
 
-const dateFormat = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: event.timeZone,
-});
+import { useEvent } from "@/components/app/event-context";
+import { formatDate } from "@/lib/format-date";
 
-const dateTimeFormat = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: event.timeZone,
-});
-
-/** Date and time of an instant, in the event's time zone. */
-export function formatDateTime(value: Date): string {
-  return dateTimeFormat.format(value);
-}
-
+/** A date (and with `time`, the time too) in the event's time zone. Only for pages inside an event. */
 export function DateCell({ value, time = false }: { value: Date | null; time?: boolean }) {
+  const { timeZone } = useEvent();
   if (!value) return <span className="text-muted-foreground">—</span>;
-  return (
-    <time dateTime={value.toISOString()}>
-      {(time ? dateTimeFormat : dateFormat).format(value)}
-    </time>
-  );
+  return <time dateTime={value.toISOString()}>{formatDate(value, timeZone, time)}</time>;
 }

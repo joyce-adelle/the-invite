@@ -3,24 +3,26 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useEvent } from "@/components/app/event-context";
+import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
-
-const TABS = [
-  { href: "/check-in", label: "Scan QR" },
-  { href: "/check-in/printed", label: "Printed cards" },
-  { href: "/check-in/progress", label: "Progress" },
-];
 
 /** The door's three jobs, for staff and admins alike. */
 export function CheckInNav() {
+  const { slug } = useEvent();
   const pathname = usePathname();
+  const TABS = [
+    { href: routes.checkIn(slug), label: "Scan QR" },
+    { href: routes.checkInPrinted(slug), label: "Printed cards" },
+    { href: routes.checkInProgress(slug), label: "Progress" },
+  ];
   return (
     <nav aria-label="Check-in" className="mb-6 grid grid-cols-3 gap-1 rounded-xl border bg-card/80 p-1 backdrop-blur-sm">
       {TABS.map((tab) => {
         // A scanned QR link (/check-in/<code>) belongs to "Scan QR".
         const active =
-          tab.href === "/check-in"
-            ? pathname === "/check-in" || !TABS.slice(1).some((t) => pathname.startsWith(t.href))
+          tab.href === routes.checkIn(slug)
+            ? !TABS.slice(1).some((t) => pathname.startsWith(t.href))
             : pathname.startsWith(tab.href);
         return (
           <Link

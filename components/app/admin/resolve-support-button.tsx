@@ -1,5 +1,6 @@
 "use client";
 
+import { useEvent } from "@/components/app/event-context";
 import { useTransition } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -13,12 +14,13 @@ function isRedirectError(error: unknown): boolean {
 }
 
 export function ResolveSupportButton({ id, name }: { id: string; name: string }) {
+  const { slug } = useEvent();
   const [pending, startTransition] = useTransition();
 
   function resolve() {
     startTransition(async () => {
       try {
-        const result = await resolveSupportRequestAction(id);
+        const result = await resolveSupportRequestAction(slug, id);
         if (result.ok) toast.success(result.message);
         else toast.error(result.message, { duration: 8000 });
       } catch (error) {

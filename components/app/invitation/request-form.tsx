@@ -17,12 +17,14 @@ import {
 import Field from "@/components/common/field";
 import { InvitationRequestState } from "@/types/invitation";
 import { rememberDetails } from "./remembered-details";
+import { useEvent } from "@/components/app/event-context";
 import { SupportForm } from "./support-form";
 import { HostUnavailable } from "./host-unavailable";
 
 const initialState: InvitationRequestState = { status: "idle" };
 
 export function RequestForm({ hostSlug }: { hostSlug: string }) {
+  const event = useEvent();
   const [state, formAction, pending] = useActionState(
     submitInvitationRequest,
     initialState,
@@ -79,6 +81,7 @@ export function RequestForm({ hostSlug }: { hostSlug: string }) {
         noValidate
         className="space-y-6"
       >
+        <input type="hidden" name="eventSlug" value={event.slug} />
         <input type="hidden" name="hostSlug" value={hostSlug} />
 
         {formError && (

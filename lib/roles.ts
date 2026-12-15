@@ -16,6 +16,8 @@
 // has no permissions at all, whatever its roles.
 // No Node or server imports here, so pages and components can share it.
 
+import { routes } from "@/lib/routes";
+
 export const PLATFORM_ROLE = {
   SUPER_ADMIN: "super_admin",
   USER: "user",
@@ -55,7 +57,7 @@ export function isPlatformSuperAdmin(user: AccessUser): boolean {
   return isActive(user) && user.role === PLATFORM_ROLE.SUPER_ADMIN;
 }
 
-/** Where someone goes after signing in, when nothing more specific was asked for. */
-export function homeFor(role: EventRole | null | undefined): string {
-  return atLeast(role, EVENT_ROLE.ADMIN) ? "/admin" : "/check-in";
+/** Where someone goes in an event after signing in, when nothing more specific was asked for. */
+export function homeFor(role: EventRole | null | undefined, slug: string): string {
+  return atLeast(role, EVENT_ROLE.ADMIN) ? routes.admin(slug) : routes.checkIn(slug);
 }

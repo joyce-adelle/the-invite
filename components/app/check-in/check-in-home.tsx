@@ -2,19 +2,22 @@ import Link from "next/link";
 import { ScanLine } from "lucide-react";
 
 import { StaffBar } from "@/components/app/check-in/staff-bar";
-import { requireCheckIn } from "@/lib/admin-session";
+import { requireEventRole } from "@/lib/admin-session";
+import { EVENT_ROLE } from "@/lib/roles";
+import { routes } from "@/lib/routes";
 
 /**
  * Where a check-in account lands after signing in. There is deliberately
  * nothing to browse: guests are reached only by scanning their QR code, which
  * opens their own check-in page in the browser.
  */
-export async function CheckInHome() {
-  const { user, role } = await requireCheckIn();
+export async function CheckInHome({ params }: { params: PageProps<"/check-in/event/[slug]">["params"] }) {
+  const { slug } = await params;
+  const { user, role } = await requireEventRole(slug, EVENT_ROLE.CHECK_IN);
 
   return (
     <>
-      <StaffBar user={user} role={role} />
+      <StaffBar user={user} role={role} slug={slug} />
       <div className="rounded-2xl border border-gold/30 border-t-gold bg-card/90 p-6 shadow-md backdrop-blur-sm sm:p-8">
         <div className="flex flex-col items-center py-4 text-center">
           <div className="flex size-14 items-center justify-center rounded-full bg-secondary text-olive ring-1 ring-gold/40">
@@ -38,7 +41,7 @@ export async function CheckInHome() {
           </ol>
           <p className="mt-6 max-w-sm text-sm text-pretty text-muted-foreground">
             A printed card has no QR code: count those guests in under{" "}
-            <Link href="/check-in/printed" className="font-medium text-primary underline-offset-4 hover:underline">
+            <Link href={routes.checkInPrinted(slug)} className="font-medium text-primary underline-offset-4 hover:underline">
               Printed cards
             </Link>
             .

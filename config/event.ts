@@ -1,10 +1,7 @@
-// Application-wide event configuration. 
-
-export const event = {
-  name: "Ìyá Òpékè @ 80",
-  /** Timezone dates are shown in on the admin dashboard. */
-  timeZone: "Africa/Lagos",
-} as const;
+// The access card's design. An event's own details (name, time zone, whether
+// cards are emailed) are on the event itself, in the database
+// (prisma/schema.prisma, lib/data/events.ts). This is still ONE design for
+// every event: it becomes a library of designs in a later stage.
 
 // --- Access card ---
 //

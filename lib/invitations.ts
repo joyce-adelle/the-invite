@@ -2,6 +2,7 @@ import "server-only";
 
 import { sendAccessCard } from "@/lib/access-card";
 import { GuestError } from "@/lib/data/errors";
+import { getEvent } from "@/lib/data/events";
 import {
   approveGuest,
   getGuest,
@@ -23,6 +24,10 @@ import { CardDelivery, InvitationResult } from "@/types/invitation";
 // Guests an admin added (`createdByAdmin`) are not emailed automatically: an
 // approval or a table move sends nothing and leaves their card status alone.
 // The admin downloads the card, or sends it on purpose with a resend.
+//
+// An event that doesn't email cards (`Event.emailEnabled` off) sends nothing
+// at all, automatically or on purpose: its admins download every card and share
+// it however they like, and a resend is refused with the reason.
 
 type SendCard = typeof sendAccessCard;
 
@@ -48,10 +53,19 @@ async function deliverAccessCard(guest: Guest, send: SendCard): Promise<Invitati
   return { guest: updated, delivery };
 }
 
-/** A decision's follow-up: emails the card, except for a guest an admin added. */
-function deliverAutomatically(guest: Guest, send: SendCard): Promise<InvitationResult> {
-  if (guest.createdByAdmin) return Promise.resolve({ guest, delivery: { status: "NOT_EMAILED" } });
+/**
+ * A decision's follow-up: emails the card, except for a guest an admin added,
+ * and for any guest of an event that doesn't email cards.
+ */
+async function deliverAutomatically(guest: Guest, send: SendCard): Promise<InvitationResult> {
+  if (!(await emailEnabled(guest.eventId))) return { guest, delivery: { status: "NOT_EMAILED", reason: "EMAIL_OFF" } };
+  if (guest.createdByAdmin) return { guest, delivery: { status: "NOT_EMAILED", reason: "ADMIN_ADDED" } };
   return deliverAccessCard(guest, send);
+}
+
+/** Whether the event emails cards. An event that can't be found doesn't. */
+async function emailEnabled(eventId: string): Promise<boolean> {
+  return (await getEvent(eventId))?.emailEnabled ?? false;
 }
 
 /**
@@ -93,6 +107,9 @@ export async function resendAccessCard(
   if (!guest) throw new GuestError("GUEST_NOT_FOUND", `No guest with id ${id}.`);
   if (guest.status !== GuestStatus.APPROVED) {
     throw new GuestError("INVALID_STATUS", "Only approved guests have an access card.");
+  }
+  if (!(await emailEnabled(eventId))) {
+    throw new GuestError("EMAIL_OFF", "This event doesn't email access cards. Download the card from the guest list and share it instead.");
   }
   return deliverAccessCard(guest, send);
 }

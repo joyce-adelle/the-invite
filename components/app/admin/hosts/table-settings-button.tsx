@@ -20,7 +20,7 @@ import { updateEventSettingsAction } from "@/lib/actions/hosts";
 /** Edits how many tables the event has and how many seats each has. */
 export function TableSettingsButton({ maxTables, seatsPerTable }: { maxTables: number; seatsPerTable: number }) {
   const [open, setOpen] = useState(false);
-  const { pending, run } = useHostAction();
+  const { pending, run, slug } = useHostAction();
   const [values, setValues] = useState({ maxTables: String(maxTables), seatsPerTable: String(seatsPerTable) });
 
   return (
@@ -52,7 +52,7 @@ export function TableSettingsButton({ maxTables, seatsPerTable }: { maxTables: n
               event.preventDefault();
               run(
                 () =>
-                  updateEventSettingsAction({
+                  updateEventSettingsAction(slug, {
                     maxTables: Number(values.maxTables),
                     seatsPerTable: Number(values.seatsPerTable),
                   }),
