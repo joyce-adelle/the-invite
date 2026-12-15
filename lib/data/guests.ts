@@ -19,26 +19,31 @@ import { Attendance } from "@/types/check-in";
 
 
 // Guest persistence. All Prisma access for guests goes through this module.
+// Every function works within one event (`eventId` first): a guest, host or
+// table of another event is treated as one that doesn't exist.
 // Expected failures throw GuestError; see lib/data/errors.ts.
 type Client = PrismaClient | Prisma.TransactionClient;
 
 // --- Reads ---
 
-export async function getGuest(id: string): Promise<Guest | null> {
-  return prisma.guest.findUnique({ where: { id } });
+export async function getGuest(eventId: string, id: string): Promise<Guest | null> {
+  return prisma.guest.findUnique({ where: { id, eventId } });
 }
 
 /** Every request made with this email, newest first. */
-export function findGuestsByEmail(email: string): Promise<Guest[]> {
+export function findGuestsByEmail(eventId: string, email: string): Promise<Guest[]> {
   return prisma.guest.findMany({
-    where: { email: normalizeEmail(email) },
+    where: { eventId, email: normalizeEmail(email) },
     orderBy: { createdAt: "desc" },
   });
 }
 
 /** Newest first. Filter by status and/or host id. */
-export function getGuests(filter: { status?: GuestStatus; invitedBy?: string } = {}): Promise<Guest[]> {
-  return prisma.guest.findMany({ where: filter, orderBy: { createdAt: "desc" } });
+export function getGuests(
+  eventId: string,
+  filter: { status?: GuestStatus; invitedBy?: string } = {},
+): Promise<Guest[]> {
+  return prisma.guest.findMany({ where: { ...filter, eventId }, orderBy: { createdAt: "desc" } });
 }
 
 export type AdminGuestPage = {
@@ -52,12 +57,14 @@ export type AdminGuestPage = {
 
 /** Admin lists: one page of guests with their host's name. The review queue is oldest first. */
 export async function getAdminGuests(
+  eventId: string,
   filter: { status?: GuestStatus; invitedBy?: string; checkedIn?: boolean },
   { page, pageSize }: { page: number; pageSize: number },
 ): Promise<AdminGuestPage> {
   const { checkedIn, ...match } = filter;
   const where: Prisma.GuestWhereInput = {
     ...match,
+    eventId,
     ...(checkedIn !== undefined && { checkedInAt: checkedIn ? { not: null } : null }),
   };
   const orderBy: Prisma.GuestOrderByWithRelationInput[] = [
@@ -101,17 +108,20 @@ export async function getAdminGuests(
  * A public request. The name is stored exactly as submitted; duplicates are
  * detected on `normalizedName`, whose unique index is the final safeguard.
  */
-export async function createGuestRequest(input: {
-  name: string;
-  email: string;
-  invitedBy: string;
-}): Promise<Guest> {
+export async function createGuestRequest(
+  eventId: string,
+  input: {
+    name: string;
+    email: string;
+    invitedBy: string;
+  },
+): Promise<Guest> {
   const normalizedName = requireNormalizedName(input.name);
 
   try {
     return await prisma.$transaction(async (tx) => {
 
-      const host = await getHost(input.invitedBy, tx);
+      const host = await getHost(eventId, input.invitedBy, tx);
       // A hidden host is unknown to the public, even if its address is known.
       if (!host || !host.acceptingRequests) {
         throw new GuestError("UNKNOWN_HOST", `Unknown host "${input.invitedBy}".`);
@@ -124,15 +134,16 @@ export async function createGuestRequest(input: {
         throw new GuestError("HOST_FULL", `${host.name} has no invitations left.`);
       }
 
-      // Matches any host and any status.
+      // Matches any host and any status, in this event.
       const existing = await tx.guest.findUnique({
-        where: { normalizedName },
+        where: { eventId_normalizedName: { eventId, normalizedName } },
         select: { id: true },
       });
       if (existing) throw duplicateName();
 
       return tx.guest.create({
         data: {
+          eventId,
           name: input.name,
           normalizedName,
           email: normalizeEmail(input.email),
@@ -152,24 +163,28 @@ export async function createGuestRequest(input: {
  * The admin action passes `createdByAdmin`, which keeps the card from ever
  * being emailed (see lib/invitations.ts).
  */
-export async function createGuest(input: {
-  name: string;
-  email: string;
-  invitedBy: string;
-  /** True for guests an admin adds: their card is downloaded, never emailed. */
-  createdByAdmin?: boolean;
-}): Promise<Guest> {
+export async function createGuest(
+  eventId: string,
+  input: {
+    name: string;
+    email: string;
+    invitedBy: string;
+    /** True for guests an admin adds: their card is downloaded, never emailed. */
+    createdByAdmin?: boolean;
+  },
+): Promise<Guest> {
   const base = requireNormalizedName(input.name);
 
   return withUniqueNormalizedName(() =>
     prisma.$transaction(async (tx) => {
-      if (!(await getHost(input.invitedBy, tx))) {
+      if (!(await getHost(eventId, input.invitedBy, tx))) {
         throw new GuestError("UNKNOWN_HOST", `Unknown host "${input.invitedBy}".`);
       }
       return tx.guest.create({
         data: {
+          eventId,
           name: input.name,
-          normalizedName: await availableNormalizedName(tx, base),
+          normalizedName: await availableNormalizedName(tx, eventId, base),
           email: normalizeEmail(input.email),
           invitedBy: input.invitedBy,
           createdByAdmin: input.createdByAdmin ?? false,
@@ -199,6 +214,7 @@ export async function createGuest(input: {
  * is delivered (an admin sends it; see lib/invitations.ts).
  */
 export async function updateGuestDetails(
+  eventId: string,
   id: string,
   input: { name: string; email: string; invitedBy?: string },
 ): Promise<{ guest: Guest; changed: { name: boolean; email: boolean; host: boolean } }> {
@@ -207,7 +223,7 @@ export async function updateGuestDetails(
 
   return withUniqueNormalizedName(() =>
     prisma.$transaction(async (tx) => {
-      const first = await tx.guest.findUnique({ where: { id }, select: { invitedBy: true } });
+      const first = await tx.guest.findUnique({ where: { id, eventId }, select: { invitedBy: true } });
       if (!first) throw notFound(id);
 
       const moving = input.invitedBy !== undefined && input.invitedBy !== first.invitedBy;
@@ -219,9 +235,9 @@ export async function updateGuestDetails(
         }
       }
       // Read again now the lock is held: the guest may have been approved or cancelled meanwhile.
-      const current = await tx.guest.findUniqueOrThrow({ where: { id } });
+      const current = await tx.guest.findUniqueOrThrow({ where: { id, eventId } });
 
-      const newHost = moving ? await getHost(input.invitedBy!, tx) : null;
+      const newHost = moving ? await getHost(eventId, input.invitedBy!, tx) : null;
       if (moving && !newHost) {
         throw new GuestError("UNKNOWN_HOST", `Unknown host "${input.invitedBy}".`);
       }
@@ -248,11 +264,11 @@ export async function updateGuestDetails(
       }
 
       const guest = await tx.guest.update({
-        where: { id },
+        where: { id, eventId },
         data: {
           ...(changed.name && {
             name: input.name,
-            normalizedName: await availableNormalizedName(tx, base, id),
+            normalizedName: await availableNormalizedName(tx, eventId, base, id),
           }),
           ...(changed.email && { email }),
           ...(changed.host && { invitedBy: input.invitedBy, ...seat }),
@@ -281,8 +297,8 @@ export async function updateGuestDetails(
  * out (lib/invitations.ts). The guest gets their check-in token here, if they
  * don't have one yet.
  */
-export function approveGuest(id: string): Promise<Guest> {
-  return withHostLock(id, async (tx, guest, host) => {
+export function approveGuest(eventId: string, id: string): Promise<Guest> {
+  return withHostLock(eventId, id, async (tx, guest, host) => {
     if (guest.status === GuestStatus.APPROVED) {
       throw new GuestError("INVALID_STATUS", "This guest is already approved.");
     }
@@ -294,7 +310,7 @@ export function approveGuest(id: string): Promise<Guest> {
       throw noSeatError(occupancy, "so there's no seat for this guest", "then approve again");
     }
     return tx.guest.update({
-      where: { id },
+      where: { id, eventId },
       data: {
         status: GuestStatus.APPROVED,
         tableNumber,
@@ -310,8 +326,8 @@ export function approveGuest(id: string): Promise<Guest> {
 }
 
 /** PENDING → REJECTED. Rejected guests are not emailed and never use capacity. */
-export function rejectGuest(id: string): Promise<Guest> {
-  return transition(id, GuestStatus.PENDING, {
+export function rejectGuest(eventId: string, id: string): Promise<Guest> {
+  return transition(eventId, id, GuestStatus.PENDING, {
     status: GuestStatus.REJECTED,
   });
 }
@@ -321,8 +337,8 @@ export function rejectGuest(id: string): Promise<Guest> {
  * card details as a history; only the status changes and `cancelledAt` is set.
  * Capacity and seats are counted from APPROVED guests, so they free up at once.
  */
-export function cancelGuest(id: string): Promise<Guest> {
-  return withHostLock(id, async (tx, guest) => {
+export function cancelGuest(eventId: string, id: string): Promise<Guest> {
+  return withHostLock(eventId, id, async (tx, guest) => {
     if (guest.status !== GuestStatus.APPROVED) {
       throw new GuestError(
         "INVALID_STATUS",
@@ -330,7 +346,7 @@ export function cancelGuest(id: string): Promise<Guest> {
       );
     }
     return tx.guest.update({
-      where: { id },
+      where: { id, eventId },
       data: { status: GuestStatus.CANCELLED, cancelledAt: new Date() },
     });
   });
@@ -343,10 +359,11 @@ export function cancelGuest(id: string): Promise<Guest> {
  * NOT_SENT until a new one is delivered (lib/invitations.ts).
  */
 export function updateGuestTable(
+  eventId: string,
   id: string,
   tableNumber: number,
 ): Promise<{ guest: Guest; moved: boolean }> {
-  return withHostLock(id, async (tx, guest, host) => {
+  return withHostLock(eventId, id, async (tx, guest, host) => {
     if (guest.status !== GuestStatus.APPROVED) {
       throw new GuestError("INVALID_STATUS", "Only approved guests have a table.");
     }
@@ -369,7 +386,7 @@ export function updateGuestTable(
       );
     }
     const updated = await tx.guest.update({
-      where: { id },
+      where: { id, eventId },
       data: { tableNumber, cardStatus: CardStatus.NOT_SENT },
     });
     return { guest: updated, moved: true };
@@ -377,10 +394,10 @@ export function updateGuestTable(
 }
 
 /** Records access-card delivery; SENT also stamps cardSentAt. */
-export async function updateCardStatus(id: string, cardStatus: CardStatus): Promise<Guest> {
+export async function updateCardStatus(eventId: string, id: string, cardStatus: CardStatus): Promise<Guest> {
   try {
     return await prisma.guest.update({
-      where: { id },
+      where: { id, eventId },
       data: {
         cardStatus,
         ...(cardStatus === CardStatus.SENT && { cardSentAt: new Date() }),
@@ -400,12 +417,12 @@ export type DashboardCounts = {
   hosts: (HostOccupancy & { pending: number; byStatus: Record<GuestStatus, number> })[];
 };
 
-export async function getDashboardCounts(): Promise<DashboardCounts> {
+export async function getDashboardCounts(eventId: string): Promise<DashboardCounts> {
   const [hosts, byHostAndStatus, byTable, checkedIn] = await Promise.all([
-    getHosts(),
-    prisma.guest.groupBy({ by: ["invitedBy", "status"], _count: { _all: true } }),
-    approvedByTable(prisma),
-    prisma.guest.count({ where: { status: GuestStatus.APPROVED, checkedInAt: { not: null } } }),
+    getHosts(eventId),
+    prisma.guest.groupBy({ by: ["invitedBy", "status"], where: { eventId }, _count: { _all: true } }),
+    approvedByTable(prisma, eventId),
+    prisma.guest.count({ where: { eventId, status: GuestStatus.APPROVED, checkedInAt: { not: null } } }),
   ]);
 
   const byStatus = Object.fromEntries(
@@ -431,17 +448,17 @@ export async function getDashboardCounts(): Promise<DashboardCounts> {
   };
 }
 
-export async function getHostOccupancy(hostId: string): Promise<HostOccupancy> {
-  const host = await getHost(hostId);
+export async function getHostOccupancy(eventId: string, hostId: string): Promise<HostOccupancy> {
+  const host = await getHost(eventId, hostId);
   if (!host) throw new GuestError("UNKNOWN_HOST", `Unknown host "${hostId}".`);
   return readOccupancy(prisma, host);
 }
 
 /** True while the host has approved-guest capacity left. False for unknown hosts. */
-export async function hostHasCapacity(hostId: string): Promise<boolean> {
+export async function hostHasCapacity(eventId: string, hostId: string): Promise<boolean> {
   const [host, approved] = await Promise.all([
-    prisma.host.findUnique({ where: { id: hostId }, select: { capacity: true } }),
-    prisma.guest.count({ where: { invitedBy: hostId, status: GuestStatus.APPROVED } }),
+    prisma.host.findUnique({ where: { eventId_id: { eventId, id: hostId } }, select: { capacity: true } }),
+    prisma.guest.count({ where: { eventId, invitedBy: hostId, status: GuestStatus.APPROVED } }),
   ]);
   return host !== null && host.capacity > approved;
 }
@@ -456,24 +473,26 @@ export async function hostHasCapacity(hostId: string): Promise<boolean> {
  * `changed` is false when the table already had that type.
  */
 export async function setTableCardType(
+  eventId: string,
   tableNumber: number,
   cardType: AccessCardType,
 ): Promise<{ hostName: string | null; changed: boolean }> {
+  const where = { eventId_number: { eventId, number: tableNumber } };
   return prisma.$transaction(async (tx) => {
-    const found = await tx.table.findUnique({ where: { number: tableNumber }, select: { hostId: true } });
+    const found = await tx.table.findUnique({ where, select: { hostId: true } });
     if (!found) throw new GuestError("UNKNOWN_TABLE", `There is no table ${tableNumber}.`);
     // A table with no host has nobody seated, so there's no host's seating to hold still.
     if (found.hostId) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`seating:${found.hostId}`}))`;
 
     const table = await tx.table.findUniqueOrThrow({
-      where: { number: tableNumber },
+      where,
       include: { host: { select: { name: true } } },
     });
     if (table.cardType === cardType) return { hostName: table.host?.name ?? null, changed: false };
 
     if (cardType === AccessCardType.DIGITAL) {
       // Counts made at the door would vanish from the totals if the table stopped being physical.
-      const { _sum } = await tx.physicalArrival.aggregate({ where: { tableNumber, undoneAt: null }, _sum: { count: true } });
+      const { _sum } = await tx.physicalArrival.aggregate({ where: { eventId, tableNumber, undoneAt: null }, _sum: { count: true } });
       if ((_sum.count ?? 0) > 0) {
         throw new GuestError(
           "TABLE_FULL",
@@ -482,7 +501,7 @@ export async function setTableCardType(
       }
     }
     if (cardType === AccessCardType.PHYSICAL) {
-      const seated = await tx.guest.count({ where: { tableNumber, status: GuestStatus.APPROVED } });
+      const seated = await tx.guest.count({ where: { eventId, tableNumber, status: GuestStatus.APPROVED } });
       if (seated > 0) {
         throw new GuestError(
           "TABLE_FULL",
@@ -490,7 +509,7 @@ export async function setTableCardType(
         );
       }
     }
-    await tx.table.update({ where: { number: tableNumber }, data: { cardType } });
+    await tx.table.update({ where, data: { cardType } });
     return { hostName: table.host?.name ?? null, changed: true };
   });
 }
@@ -525,16 +544,17 @@ function noSeatError(occupancy: HostOccupancy, consequence: string, then: string
 
 async function readOccupancy(client: Client, host: HostWithTables): Promise<HostOccupancy> {
   const [approved, byTable] = await Promise.all([
-    client.guest.count({ where: { invitedBy: host.id, status: GuestStatus.APPROVED } }),
-    approvedByTable(client, host.tables.map((table) => table.number)),
+    client.guest.count({ where: { eventId: host.eventId, invitedBy: host.id, status: GuestStatus.APPROVED } }),
+    approvedByTable(client, host.eventId, host.tables.map((table) => table.number)),
   ]);
   return hostOccupancy(host, approved, byTable);
 }
 
-async function approvedByTable(client: Client, tableNumbers?: number[]) {
+async function approvedByTable(client: Client, eventId: string, tableNumbers?: number[]) {
   const rows = await client.guest.groupBy({
     by: ["tableNumber"],
     where: {
+      eventId,
       status: GuestStatus.APPROVED,
       tableNumber: tableNumbers ? { in: tableNumbers } : { not: null },
     },
@@ -549,30 +569,33 @@ async function approvedByTable(client: Client, tableNumbers?: number[]) {
  * re-read after the lock is acquired, so `fn` sees committed state.
  */
 async function withHostLock<T>(
+  eventId: string,
   id: string,
   fn: (tx: Prisma.TransactionClient, guest: Guest, host: HostWithTables) => Promise<T>,
 ): Promise<T> {
   return prisma.$transaction(async (tx) => {
-    const current = await tx.guest.findUnique({ where: { id }, select: { invitedBy: true } });
+    const current = await tx.guest.findUnique({ where: { id, eventId }, select: { invitedBy: true } });
     if (!current) throw notFound(id);
 
+    // Host ids are unique across every event, so the lock is too.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`seating:${current.invitedBy}`}))`;
 
-    const guest = await tx.guest.findUniqueOrThrow({ where: { id } });
-    // The foreign key guarantees the host exists.
-    const host = (await getHost(guest.invitedBy, tx))!;
+    const guest = await tx.guest.findUniqueOrThrow({ where: { id, eventId } });
+    // The foreign key guarantees the host exists, in the guest's event.
+    const host = (await getHost(eventId, guest.invitedBy, tx))!;
     return fn(tx, guest, host);
   });
 }
 
 /** Applies `data` only if the guest is currently in status `from`, atomically. */
 async function transition(
+  eventId: string,
   id: string,
   from: GuestStatus,
   data: Prisma.GuestUncheckedUpdateManyInput,
 ): Promise<Guest> {
-  const { count } = await prisma.guest.updateMany({ where: { id, status: from }, data });
-  const guest = await getGuest(id);
+  const { count } = await prisma.guest.updateMany({ where: { id, eventId, status: from }, data });
+  const guest = await getGuest(eventId, id);
   if (!guest) throw notFound(id);
   if (count === 0) {
     throw new GuestError(
@@ -600,18 +623,19 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * First free value among base, base2, base3…, taken under a lock on the base so
- * same-name callers queue up. Names that collide across bases (a guest called
+ * First free value among base, base2, base3… in this event, taken under a lock
+ * on the base so same-name callers queue up. Names that collide across bases (a guest called
  * "Jane Doe 2" vs. the suffixed "janedoe2") are caught by withUniqueNormalizedName.
  */
 async function availableNormalizedName(
   tx: Prisma.TransactionClient,
+  eventId: string,
   base: string,
   excludeId?: string,
 ): Promise<string> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`guest-name:${base}`}))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`guest-name:${eventId}:${base}`}))`;
   const rows = await tx.guest.findMany({
-    where: { normalizedName: { startsWith: base }, ...(excludeId && { id: { not: excludeId } }) },
+    where: { eventId, normalizedName: { startsWith: base }, ...(excludeId && { id: { not: excludeId } }) },
     select: { normalizedName: true },
   });
   const taken = new Set(rows.map((row) => row.normalizedName));
