@@ -6,8 +6,9 @@ import { GuestStatus, Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { CheckInOutcome, CheckInView } from "@/types/check-in";
 
-// Check-in at the door. The server decides everything here: who the guest is
-// (from the token alone), whether they may enter (their current status), and
+// Check-in at the door, within one event (`eventId` first): a token of another
+// event's guest is "not found". The server decides everything here: who the
+// guest is (from the token), whether they may enter (their current status), and
 // whether they already did. Nothing the browser sends can say otherwise.
 
 const select = {
@@ -35,9 +36,9 @@ function toView({
 }
 
 /** The guest behind a token, or null for a token that doesn't belong to anyone. */
-export async function getCheckInView(token: string): Promise<CheckInView | null> {
+export async function getCheckInView(eventId: string, token: string): Promise<CheckInView | null> {
   if (!isCheckInToken(token)) return null;
-  const guest = await prisma.guest.findUnique({ where: { checkInToken: token }, select });
+  const guest = await prisma.guest.findUnique({ where: { checkInToken: token, eventId }, select });
   return guest ? toView(guest) : null;
 }
 
@@ -51,18 +52,18 @@ export async function getCheckInView(token: string): Promise<CheckInView | null>
  *
  * `adminId` is the signed-in admin.
  */
-export async function checkInGuest(token: string, adminId: string): Promise<CheckInOutcome> {
+export async function checkInGuest(eventId: string, token: string, adminId: string): Promise<CheckInOutcome> {
   if (typeof adminId !== "string" || !adminId.trim()) {
     throw new Error("A check-in has to name the admin who did it.");
   }
   if (!isCheckInToken(token)) return { outcome: "not-found" };
 
   const { count } = await prisma.guest.updateMany({
-    where: { checkInToken: token, status: GuestStatus.APPROVED, checkedInAt: null, checkedInBy: null },
+    where: { checkInToken: token, eventId, status: GuestStatus.APPROVED, checkedInAt: null, checkedInBy: null },
     data: { checkedInAt: new Date(), checkedInBy: adminId },
   });
 
-  const row = await prisma.guest.findUnique({ where: { checkInToken: token }, select });
+  const row = await prisma.guest.findUnique({ where: { checkInToken: token, eventId }, select });
   if (!row) return { outcome: "not-found" };
   const guest = toView(row);
 
@@ -80,10 +81,10 @@ export async function checkInGuest(token: string, adminId: string): Promise<Chec
  * never replaced, however many times or at once this is called: the
  * conditional update only fills an empty column.
  */
-export async function ensureCheckInToken(guestId: string): Promise<string> {
+export async function ensureCheckInToken(eventId: string, guestId: string): Promise<string> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const guest = await prisma.guest.findUnique({
-      where: { id: guestId },
+      where: { id: guestId, eventId },
       select: { checkInToken: true, status: true },
     });
     if (!guest) throw new GuestError("GUEST_NOT_FOUND", `No guest with id ${guestId}.`);
@@ -94,7 +95,7 @@ export async function ensureCheckInToken(guestId: string): Promise<string> {
 
     try {
       await prisma.guest.updateMany({
-        where: { id: guestId, status: GuestStatus.APPROVED, checkInToken: null },
+        where: { id: guestId, eventId, status: GuestStatus.APPROVED, checkInToken: null },
         data: { checkInToken: generateCheckInToken() },
       });
     } catch (error) {
