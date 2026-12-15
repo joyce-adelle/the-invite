@@ -1,9 +1,10 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { getPublicHosts } from "@/lib/data/hosts";
+import { getCurrentEvent } from "@/lib/data/events";
 
 export default async function HostGrid() {
-  const hosts = await getPublicHosts();
+  const hosts = await getPublicHosts((await getCurrentEvent()).id);
 
   if (hosts.length === 0) {
     return (
@@ -16,9 +17,9 @@ export default async function HostGrid() {
   return (
     <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {hosts.map((host) => (
-        <li key={host.id}>
+        <li key={host.slug}>
           <Link
-            href={`/invite/${host.id}`}
+            href={`/invite/${host.slug}`}
             className="group flex h-full items-center justify-between gap-4 rounded-xl border border-gold/30 bg-card/90 px-5 py-5 shadow-xs backdrop-blur-sm transition-all outline-none hover:-translate-y-0.5 hover:border-gold hover:bg-card hover:shadow-md focus-visible:border-gold focus-visible:ring-3 focus-visible:ring-ring/40"
           >
             <span className="font-display text-xl leading-snug font-medium text-primary">
