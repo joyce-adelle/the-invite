@@ -309,6 +309,87 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
       }
     });
 
+    describe("the people behind an event's records", () => {
+      const TABLE = 7;
+      let guestId: string;
+      before(async () => {
+        await prisma.host.create({
+          data: {
+            id: "test-roles-host-b",
+            eventId: B.event.id,
+            slug: "host",
+            name: "Roles Family",
+            capacity: 4,
+            tables: { create: [{ number: TABLE, capacity: 4, cardType: "PHYSICAL" }] },
+          },
+        });
+        guestId = (
+          await prisma.guest.create({
+            data: {
+              eventId: B.event.id,
+              name: "Roles Guest",
+              normalizedName: "rolesguest",
+              email: "g@roles-test.invalid",
+              invitedBy: "test-roles-host-b",
+              status: "APPROVED",
+              tableNumber: TABLE,
+              checkInToken: "RRRRRRRRRRRRRRRRRRRRRRRR",
+            },
+          })
+        ).id;
+      });
+
+      it("refuses checking a guest in by another event's staff, and accepts their own event's and the platform admin's", async () => {
+        const checkIn = (userId: string) =>
+          prisma.guest.update({ where: { id: guestId }, data: { checkedInAt: new Date(), checkedInBy: userId } });
+        await assert.rejects(checkIn(A.ids.owner), /belongs to its event/);
+        await assert.rejects(checkIn(A.ids.door1), /belongs to its event/);
+        assert.equal((await prisma.guest.findUniqueOrThrow({ where: { id: guestId } })).checkedInBy, null, "nothing recorded");
+
+        const platformId = (await prisma.user.findUniqueOrThrow({ where: { username: PLATFORM.username } })).id;
+        for (const who of [B.ids.door1, platformId]) {
+          await checkIn(who);
+          assert.equal((await prisma.guest.findUniqueOrThrow({ where: { id: guestId } })).checkedInBy, who);
+        }
+      });
+
+      it("keeps the record when the person later leaves the event, since only a change of person is checked", async () => {
+        const id = await insertStaffAccount(prisma, B.event, { username: "leaver", password: "leaver password 1" }, EVENT_ROLE.CHECK_IN);
+        await prisma.guest.update({ where: { id: guestId }, data: { checkedInAt: new Date(), checkedInBy: id } });
+        await prisma.eventMember.delete({ where: { eventId_userId: { eventId: B.event.id, userId: id } } });
+        // Some other change to the same guest is fine.
+        await prisma.guest.update({ where: { id: guestId }, data: { cardStatus: "SENT" } });
+        assert.equal((await prisma.guest.findUniqueOrThrow({ where: { id: guestId } })).checkedInBy, id);
+      });
+
+      it("refuses counting printed cards, or undoing a count, by another event's staff", async () => {
+        const count = (extra: object) =>
+          prisma.physicalArrival.create({ data: { eventId: B.event.id, tableNumber: TABLE, count: 1, recordedBy: B.ids.door1, ...extra } });
+        await assert.rejects(count({ recordedBy: A.ids.door1 }), /belongs to the event/);
+        const entry = await count({});
+        await assert.rejects(
+          prisma.physicalArrival.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneBy: A.ids.admin } }),
+          /belongs to the event/,
+        );
+        await prisma.physicalArrival.update({ where: { id: entry.id }, data: { undoneAt: new Date(), undoneBy: B.ids.admin } });
+      });
+
+      it("keeps a staff account's name and event together, and an event's address fixed", async () => {
+        await assert.rejects(
+          prisma.user.update({ where: { id: A.ids.door1 }, data: { username: "test-roles-b:door1" } }),
+          /must start with its event/,
+        );
+        await assert.rejects(
+          prisma.user.update({ where: { id: A.ids.door1 }, data: { ownerEventId: B.event.id } }),
+          /must start with its event|only be a member of its own event/,
+        );
+        await assert.rejects(prisma.event.update({ where: { id: A.event.id }, data: { slug: "test-roles-renamed" } }), /address never changes/);
+        const row = await prisma.user.findUniqueOrThrow({ where: { id: A.ids.door1 } });
+        assert.deepEqual([row.username, row.ownerEventId], ["test-roles-a:door1", A.event.id]);
+        assert.ok(await signIn("test-roles-a:door1", A.password), "still signs in");
+      });
+    });
+
     it("goes away with its event's staff, not the other event's", async () => {
       const gone = await createTestEvent("test-roles-gone");
       const id = await insertStaffAccount(prisma, gone, { username: "door1", password: "gone password 1" }, EVENT_ROLE.CHECK_IN);

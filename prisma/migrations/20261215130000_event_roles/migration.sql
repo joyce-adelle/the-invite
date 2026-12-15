@@ -40,11 +40,13 @@ ALTER TABLE "users" ADD CONSTRAINT "users_owner_event_id_fkey" FOREIGN KEY ("own
 -- doesn't allow 'user').
 ALTER TABLE "users" DROP CONSTRAINT "users_role_known";
 
--- Existing accounts. With event #1 present (any database that had hosts), they
--- become its staff: the old role is their role there, and their username and
--- placeholder email gain the event's slug. Without it (a database that never
--- had an event), a super admin stays one and the rest simply become plain
--- accounts with no event.
+-- Existing accounts. With event #1 present (any database that had hosts), those
+-- with a username become its staff: the old role is their role there, and
+-- their username and placeholder email gain the event's slug. An account with
+-- no username (or an empty one) can't sign in at all, since sign-in is by
+-- username, so it is left out: no event, no membership, no powers. Without
+-- event #1 (a database that never had an event), a super admin stays one and
+-- the rest simply become plain accounts with no event.
 DO $$
 DECLARE
   first_event CONSTANT uuid := '00000000-0000-4000-8000-000000000001';
@@ -53,14 +55,18 @@ BEGIN
     INSERT INTO "event_members" ("event_id", "user_id", "role")
     SELECT first_event, "id",
       CASE "role" WHEN 'super_admin' THEN 'OWNER' WHEN 'admin' THEN 'ADMIN' ELSE 'CHECK_IN' END::"EventRole"
-    FROM "users";
+    FROM "users"
+    WHERE "username" IS NOT NULL AND "username" <> '';
 
     UPDATE "users" SET
       "display_username" = COALESCE("display_username", "username"),
-      "email" = CASE WHEN "username" IS NULL THEN "email" ELSE "username" || '@iya-opeke-80.staff.invalid' END,
-      "username" = CASE WHEN "username" IS NULL THEN NULL ELSE 'iya-opeke-80:' || "username" END,
-      "owner_event_id" = first_event,
-      "role" = 'user';
+      "email" = lower("username") || '@iya-opeke-80.staff.invalid',
+      "username" = 'iya-opeke-80:' || lower("username"),
+      "owner_event_id" = first_event
+    WHERE "username" IS NOT NULL AND "username" <> '';
+
+    -- Every account has only a platform role now, and no powers until a membership says so.
+    UPDATE "users" SET "role" = 'user';
   ELSE
     UPDATE "users" SET "role" = 'user' WHERE "role" <> 'super_admin';
   END IF;

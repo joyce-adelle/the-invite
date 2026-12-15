@@ -21,9 +21,14 @@ import { EVENT_ROLE, homeFor, type EventRole } from "@/lib/roles";
 /** The signed-in user's session, whatever their role, or null. */
 export const getCurrentSession = cache(async () => auth.api.getSession({ headers: await headers() }));
 
-const getAccess = cache(async (min: EventRole): Promise<EventAccess | null> =>
-  accessFor(await getCurrentSession(), await getCurrentEvent(), min),
-);
+const getAccess = cache(async (min: EventRole): Promise<EventAccess | null> => {
+  const session = await getCurrentSession();
+  // Nobody signed in has no standing anywhere, so no event is looked up for them: that
+  // costs a query on every public sign-in page view, and fails outright on a database
+  // that has no events yet.
+  if (!session) return null;
+  return accessFor(session, await getCurrentEvent(), min);
+});
 
 /** The standing of an active admin (or owner) in the current event, or null. A check-in account is not an admin. */
 export const getAdminSession = () => getAccess(EVENT_ROLE.ADMIN);

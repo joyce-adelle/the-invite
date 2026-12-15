@@ -131,6 +131,10 @@ describe(
       await removeFixtures();
       EVENT = (await createTestEvent(EVENT_SLUG)).id;
       await makeAdmins();
+      // Whoever lets a guest in has to belong to the event: the database refuses anyone else.
+      await prisma.eventMember.createMany({
+        data: ADMIN_KEYS.map((key) => ({ eventId: EVENT, userId: adminId(key), role: "CHECK_IN" as const })),
+      });
       await prisma.host.create({
         data: {
           id: HOST_ID,
@@ -547,7 +551,14 @@ describe(
         // An admin who has checked nobody in can still be removed.
         await prisma.user.delete({ where: { id: adminId("b") } });
         await prisma.user.create({
-          data: { id: adminId("b"), name: adminShown("b"), email: "b@check-in-test.invalid", username: "testadmin_b", displayUsername: adminShown("b") },
+          data: {
+            id: adminId("b"),
+            name: adminShown("b"),
+            email: "b@check-in-test.invalid",
+            username: "testadmin_b",
+            displayUsername: adminShown("b"),
+            memberships: { create: { eventId: EVENT, role: "CHECK_IN" } },
+          },
         });
       });
 

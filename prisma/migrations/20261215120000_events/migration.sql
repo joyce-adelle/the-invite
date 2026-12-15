@@ -5,8 +5,9 @@
 -- seated at another event's table or invited by another event's host.
 --
 -- Existing data becomes event #1 ("Ìyá Òpékè @ 80", which is over: ARCHIVED).
--- A database with no hosts and no event settings (a fresh install) gets no
--- event #1. Run it on a restored copy of production before the real thing.
+-- A database with no hosts (a fresh install: the settings row an earlier
+-- migration made doesn't count) gets no event #1. Run it on a restored copy of
+-- production before the real thing.
 
 -- CreateEnum
 CREATE TYPE "EventStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'ARCHIVED');
@@ -49,7 +50,7 @@ SELECT
   COALESCE((SELECT "seats_per_table" FROM "event_settings" WHERE "id" = 1), 10),
   true,
   CURRENT_TIMESTAMP
-WHERE EXISTS (SELECT 1 FROM "hosts") OR EXISTS (SELECT 1 FROM "event_settings");
+WHERE EXISTS (SELECT 1 FROM "hosts");
 
 -- The old foreign keys point at single columns that are about to stop being unique.
 ALTER TABLE "guests" DROP CONSTRAINT "guests_invited_by_fkey";

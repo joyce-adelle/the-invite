@@ -77,6 +77,10 @@ describe("keeping events apart", { skip: !isLocal && "DATABASE_URL is not a loca
     });
     A = await makeSide(A_SLUG, "test-scope-host-a");
     B = await makeSide(B_SLUG, "test-scope-host-b");
+    // The door staff member works at both events, so may be recorded in either.
+    await prisma.eventMember.createMany({
+      data: [A.event, B.event].map((eventId) => ({ eventId, userId: STAFF, role: "CHECK_IN" as const })),
+    });
   });
   after(async () => {
     await removeFixtures();

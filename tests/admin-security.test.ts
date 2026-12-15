@@ -87,6 +87,13 @@ describe("who can use the admin actions", () => {
     assert.match(require, /redirect\(checkIn \? homeFor\(checkIn\.role\) : "\/admin\/login"\)/);
     // The role is the person's in the current event, decided by lib/event-access.ts.
     assert.match(session, /getAdminSession = \(\) => getAccess\(EVENT_ROLE\.ADMIN\)/);
-    assert.match(session, /accessFor\(await getCurrentSession\(\), await getCurrentEvent\(\), min\)/);
+    assert.match(session, /accessFor\(session, await getCurrentEvent\(\), min\)/);
+    // A signed-out visitor is turned away before any event is looked up.
+    const getAccess = session.slice(session.indexOf("const getAccess"));
+    assert.ok(
+      getAccess.indexOf("if (!session) return null;") > 0 &&
+        getAccess.indexOf("if (!session) return null;") < getAccess.indexOf("getCurrentEvent()"),
+      "no session, no event lookup",
+    );
   });
 });

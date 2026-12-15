@@ -75,6 +75,8 @@ describe(
             email: `${id}@print-test.invalid`,
             username: id,
             role: "user",
+            // Whoever counts printed cards has to belong to the event: the database refuses anyone else.
+            memberships: { create: { eventId: EVENT, role: "CHECK_IN" } },
           },
         });
       }
