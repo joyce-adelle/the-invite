@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { getCheckInSession } from "@/lib/admin-session";
+import { getCurrentEvent } from "@/lib/data/events";
 import {
   lookupPhysicalTable,
   recordPhysicalArrivals,
@@ -24,11 +25,11 @@ const tableSchema = z.number().int().positive().max(100_000);
 const countSchema = z.number().int().min(1).max(100);
 const GENERIC_ERROR = "We couldn't record that. Nothing was saved, so please try again.";
 
-async function guarded<T>(operation: (userId: string) => Promise<T>): Promise<T | Failure> {
+async function guarded<T>(operation: (userId: string, eventId: string) => Promise<T>): Promise<T | Failure> {
   const session = await getCheckInSession();
   if (!session) return { outcome: "unauthorized" };
   try {
-    return await operation(session.user.id);
+    return await operation(session.user.id, (await getCurrentEvent()).id);
   } catch (error) {
     console.error("Physical check-in failed", error instanceof Error ? error.name : "unknown error");
     return { outcome: "error", message: GENERIC_ERROR };
@@ -42,7 +43,7 @@ export async function lookupPhysicalTableAction(hostId: string, tableNumber: num
   const host = hostIdSchema.safeParse(hostId);
   const table = tableSchema.safeParse(tableNumber);
   if (!host.success || !table.success) return { outcome: "invalid", message: "Choose the host and enter the table number on the card." };
-  return guarded(() => lookupPhysicalTable(host.data, table.data));
+  return guarded((_userId, eventId) => lookupPhysicalTable(eventId, host.data, table.data));
 }
 
 /** Records that `count` more printed-card guests arrived for this table. */
@@ -59,8 +60,8 @@ export async function recordPhysicalArrivalsAction(
   if (!host.success || !table.success || !many.success) {
     return { outcome: "invalid", message: "Enter how many guests arrived, at least 1." };
   }
-  return guarded(async (userId) => {
-    const result = await recordPhysicalArrivals(host.data, table.data, many.data, userId);
+  return guarded(async (userId, eventId) => {
+    const result = await recordPhysicalArrivals(eventId, host.data, table.data, many.data, userId);
     if (result.outcome === "recorded") revalidatePath("/check-in/progress");
     return result;
   });
@@ -72,8 +73,8 @@ export async function undoPhysicalArrivalAction(id: string): Promise<UndoResult 
   if (!session) return { outcome: "unauthorized" };
   const entry = z.uuid().safeParse(id);
   if (!entry.success) return { outcome: "not-found" };
-  return guarded(async (userId) => {
-    const result = await undoPhysicalArrival(entry.data, userId);
+  return guarded(async (userId, eventId) => {
+    const result = await undoPhysicalArrival(eventId, entry.data, userId);
     if (result.outcome === "undone") revalidatePath("/check-in/progress");
     return result;
   });

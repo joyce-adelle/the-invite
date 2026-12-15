@@ -1,5 +1,6 @@
 "use server";
 
+import { getCurrentEvent } from "@/lib/data/events";
 import { createSupportRequest } from "@/lib/data/support";
 import { parseSupportRequest } from "@/lib/validation/support";
 import type { SupportRequestState } from "@/types/support";
@@ -24,7 +25,7 @@ export async function submitSupportRequest(
   if (!parsed.success) return { status: "error", fieldErrors: parsed.fieldErrors };
 
   try {
-    await createSupportRequest(parsed.data);
+    await createSupportRequest((await getCurrentEvent()).id, parsed.data);
     return { status: "success" };
   } catch (error) {
     console.error("Support request failed", error);
