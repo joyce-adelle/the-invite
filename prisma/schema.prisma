@@ -53,6 +53,10 @@ model Event {
   name             String
   /// IANA time zone, e.g. "Africa/Lagos". Admin pages show dates in it.
   timeZone         String                     @map("time_zone")
+  /// Where it is held, printed on the access card under "Location" (up to two lines). Empty leaves it off the card.
+  venue            String?
+  /// Printed on the access card under "Colour of the day". Empty leaves it off the card.
+  colourOfTheDay   String?                    @map("colour_of_the_day")
   status           EventStatus                @default(DRAFT)
   /// Tables are numbered 1 to maxTables, each with seatsPerTable seats (lib/data/host-management.ts).
   maxTables        Int                        @map("max_tables")

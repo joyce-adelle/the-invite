@@ -232,7 +232,7 @@ describe("the QR code on the card", () => {
     template = await PDFDocument.load(readFileSync(accessCard.templatePath));
   });
 
-  const make = (checkInUrl = URL_FOR_TOKEN) =>
+  const make = (checkInUrl = URL_FOR_TOKEN, event: { venue?: string; colourOfTheDay?: string } = {}) =>
     createAccessCardPdf({
       id: "00000000-0000-4000-8000-000000000009",
       name: "Olawale Segun Adeyemi",
@@ -240,6 +240,9 @@ describe("the QR code on the card", () => {
       status: "APPROVED",
       tableNumber: 12,
       checkInUrl,
+      venue: "AB FOUNDATION CIVIC CENTER, ADO-EKITI",
+      colourOfTheDay: "WHITE AND OFI",
+      ...event,
     });
 
   it("adds one QR picture to page 2, and still has two pages", async () => {
@@ -310,38 +313,49 @@ describe("the QR code on the card", () => {
     assert.ok(Math.abs(f - (box.y + bottom)) < 0.01);
   });
 
-  it("covers none of the card's text", async () => {
-    const { page2, drawn } = await readCard(await make());
-    const box = page2.getCropBox();
-    const { size, right, bottom } = accessCard.qr;
-    const qr = {
-      left: box.x + box.width - right - size,
-      bottom: box.y + bottom,
-      top: box.y + bottom + size,
-    };
+  it("covers none of the card's text, whatever the event's venue and colour are", async () => {
+    const events = [
+      {},
+      {
+        venue: "The Marquee at the Banquet Hall of the International Conference Centre and Exhibition Grounds, Abuja",
+        colourOfTheDay: "Royal blue with gold trim and a touch of emerald green",
+      },
+      { venue: "Supercalifragilisticexpialidocious Convention and Exhibition Pavilion", colourOfTheDay: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" },
+    ];
+    for (const event of events) {
+      const { page2, drawn } = await readCard(await make(URL_FOR_TOKEN, event));
+      const box = page2.getCropBox();
+      const { size, right, bottom } = accessCard.qr;
+      const qr = {
+        left: box.x + box.width - right - size,
+        bottom: box.y + bottom,
+        top: box.y + bottom + size,
+      };
 
-    const metrics = fontkit.create(readFileSync(accessCard.fontPath));
-    const widthOf = (text: string, fontSize: number) =>
-      (metrics.layout(text).glyphs.reduce((sum, g) => sum + g.advanceWidth, 0) /
-        metrics.unitsPerEm) *
-      fontSize;
+      const metrics = fontkit.create(readFileSync(accessCard.fontPath));
+      const widthOf = (text: string, fontSize: number) =>
+        (metrics.layout(text).glyphs.reduce((sum, g) => sum + g.advanceWidth, 0) /
+          metrics.unitsPerEm) *
+        fontSize;
 
-    assert.ok(
-      drawn.length >= 12,
-      "the card's fixed texts and details are all there",
-    );
-    for (const run of drawn) {
-      const textRight = run.x + widthOf(run.text, run.size);
-      const textTop = run.y + run.size;
-      const overlapsHorizontally = textRight > qr.left;
-      const overlapsVertically =
-        run.y - run.size * 0.3 < qr.top && textTop > qr.bottom;
       assert.ok(
-        !(overlapsHorizontally && overlapsVertically),
-        `"${run.text}" stays clear of the QR code`,
+        drawn.length >= 12,
+        "the card's fixed texts and details are all there",
       );
+      for (const run of drawn) {
+        const textRight = run.x + widthOf(run.text, run.size);
+        const textTop = run.y + run.size;
+        const overlapsHorizontally = textRight > qr.left;
+        const overlapsVertically =
+          run.y - run.size * 0.3 < qr.top && textTop > qr.bottom;
+        assert.ok(
+          !(overlapsHorizontally && overlapsVertically),
+          `"${run.text}" stays clear of the QR code`,
+        );
+      }
     }
   });
+
 
   it("still shows the guest's name, the host and the table, drawn as before", async () => {
     const { drawn } = await readCard(await make());

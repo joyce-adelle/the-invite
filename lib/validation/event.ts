@@ -2,6 +2,8 @@
 // and by the usernames of an event's staff (lib/validation/account.ts). Safe to
 // import from client components.
 
+import { z } from "zod";
+
 /** Lowercase letters and digits, in groups joined by single hyphens. */
 export const EVENT_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const EVENT_SLUG_MAX = 60;
@@ -42,3 +44,55 @@ export function isEventSlug(value: unknown): value is string {
     !isReservedEventSlug(value)
   );
 }
+
+// --- An event's details, as an owner edits them ---
+
+export const EVENT_NAME_MAX = 80;
+export const EVENT_VENUE_MAX = 120;
+export const EVENT_COLOUR_MAX = 60;
+
+// Control, zero-width and direction-override characters used to disguise text.
+const UNWANTED = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+/** One line of plain text: composed form, no control characters, single spaces, no outer whitespace. */
+function oneLine(value: string): string {
+  return value.normalize("NFC").replace(UNWANTED, " ").replace(/\s+/g, " ").trim();
+}
+
+const required = (what: string, max: number) =>
+  z
+    .string()
+    .transform(oneLine)
+    .pipe(z.string().min(1, `Please enter ${what}.`).max(max, `That's too long: at most ${max} characters.`));
+
+/** Optional text: empty becomes null, which the card reads as "leave this off". */
+const optional = (max: number) =>
+  z
+    .string()
+    .transform(oneLine)
+    .pipe(z.string().max(max, `That's too long: at most ${max} characters.`))
+    .transform((value) => (value === "" ? null : value));
+
+// The zones the form offers (plus UTC). Anything else the browser can parse, such as
+// "+01:00", "EST" or "africa/lagos", has no region or daylight saving, so isn't accepted.
+const KNOWN_TIME_ZONES = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
+
+const timeZone = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(z.string().refine((value) => KNOWN_TIME_ZONES.has(value), "That isn't a time zone. Choose one from the list."));
+
+/**
+ * What an owner may change about their event, checked both in the form (for
+ * instant feedback) and in the server action (the check that counts). The
+ * address, status, email switch and table counts aren't here: they aren't an
+ * owner's to change.
+ */
+export const eventDetailsSchema = z.object({
+  name: required("the event's name", EVENT_NAME_MAX),
+  timeZone,
+  venue: optional(EVENT_VENUE_MAX),
+  colourOfTheDay: optional(EVENT_COLOUR_MAX),
+});
+
+export type EventDetails = z.output<typeof eventDetailsSchema>;

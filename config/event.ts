@@ -1,7 +1,7 @@
-// The access card's design. An event's own details (name, time zone, whether
-// cards are emailed) are on the event itself, in the database
-// (prisma/schema.prisma, lib/data/events.ts). This is still ONE design for
-// every event: it becomes a library of designs in a later stage.
+// The access card's design. An event's own details (name, time zone, venue,
+// colour of the day, whether cards are emailed) are on the event itself, in the
+// database (prisma/schema.prisma, lib/data/events.ts). This is still ONE design
+// for every event: it becomes a library of designs in a later stage.
 
 // --- Access card ---
 //
@@ -39,6 +39,23 @@ type NameField = {
   minSize: number;
   /** Where the two lines go, when the name needs both. */
   twoLines: { baseline: number; lineHeight: number };
+};
+
+/**
+ * An event's own text, set in a block under its label. It stays inside
+ * `maxWidth` (clear of the QR code): one line at full size if it fits, then as
+ * many lines as there are `baselines` at full size, then smaller down to
+ * `minSize`, and only then is the end cut short with "…". When the event has no
+ * text for it, the label is left off too.
+ */
+type TextBlock = {
+  label: CardLabel;
+  x: number;
+  size: number;
+  minSize: number;
+  maxWidth: number;
+  /** One per line the block may use, top to bottom. */
+  baselines: number[];
 };
 
 export const accessCard = {
@@ -91,16 +108,34 @@ export const accessCard = {
   /** Printed as "TABLE 7", using the guest's actual table number. */
   tableNumber: { x: 16.05, baseline: 75.69, size: 7.98, prefix: "TABLE" },
 
-  /** Fixed texts */
+  /**
+   * Where the event is held: up to two lines, from the event's `venue`. The QR
+   * code starts at x = 181, so text stops at x = 172.
+   */
+  venue: {
+    label: { text: "Location", x: 16.05, baseline: 89.75, size: 5.65 },
+    x: 16.05,
+    size: 7.98,
+    minSize: 6.4,
+    maxWidth: 156,
+    baselines: [100.73, 111.37],
+  } satisfies TextBlock,
+
+  /** One line, from the event's `colourOfTheDay`. */
+  colourOfTheDay: {
+    label: { text: "Colour of the day", x: 16.79, baseline: 125.43, size: 5.91 },
+    x: 16.05,
+    size: 7.45,
+    minSize: 5.8,
+    maxWidth: 156,
+    baselines: [136.0],
+  } satisfies TextBlock,
+
+  /** Fixed texts, the same on every event's card */
   staticText: [
     { text: "Guest Name", x: 16.05, baseline: 19.32, size: 4.47 },
     { text: "Guest Type", x: 16.05, baseline: 42.57, size: 4.47 },
     { text: "Table No.", x: 16.79, baseline: 65.82, size: 4.96 },
-    { text: "Location", x: 16.05, baseline: 89.75, size: 5.65 },
-    { text: "AB FOUNDATION CIVIC CENTER,", x: 16.05, baseline: 100.73, size: 7.98 },
-    { text: "ADO-EKITI", x: 16.05, baseline: 111.37, size: 7.98 },
-    { text: "Colour of the day", x: 16.79, baseline: 125.43, size: 5.91 },
-    { text: "WHITE AND OFI", x: 16.05, baseline: 136.0, size: 7.45 },
     { text: "THIS CARD ADMITS ONE", x: 86.93, baseline: 146.08, size: 4.99 },
   ] satisfies CardLabel[],
 } as const;

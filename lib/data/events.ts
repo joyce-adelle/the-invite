@@ -4,7 +4,7 @@ import { isCheckInToken } from "@/lib/check-in/check-in-path";
 import type { Event, Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EVENT_ROLE, isPlatformSuperAdmin, type EventRole } from "@/lib/roles";
-import { EVENT_SLUG_MAX, isEventSlug, isReservedEventSlug } from "@/lib/validation/event";
+import { EVENT_NAME_MAX, EVENT_SLUG_MAX, isEventSlug, isReservedEventSlug, type EventDetails } from "@/lib/validation/event";
 
 // Events. Every host, table, guest, help request and door count belongs to one,
 // and every function in lib/data takes the event's id first and filters on it:
@@ -87,6 +87,7 @@ function checkNewEvent(input: NewEvent): string | null {
     return `An event's address needs lowercase letters, digits and single hyphens, at most ${EVENT_SLUG_MAX} characters.`;
   }
   if (!input.name.trim()) return "An event needs a name.";
+  if (input.name.trim().length > EVENT_NAME_MAX) return `An event's name can be at most ${EVENT_NAME_MAX} characters.`;
   try {
     new Intl.DateTimeFormat("en", { timeZone: input.timeZone });
   } catch {
@@ -135,4 +136,24 @@ export async function setEventStatus(slug: string, status: Event["status"]): Pro
   if (!["DRAFT", "PUBLISHED", "ARCHIVED"].includes(status)) throw new Error(`"${status}" isn't an event status.`);
   const { count } = await prisma.event.updateMany({ where: { slug }, data: { status } });
   return count === 1 ? getEventBySlug(slug) : null;
+}
+
+/**
+ * Saves an event's details (already checked by `eventDetailsSchema`). Only
+ * these four fields change: never the address, status, email switch or tables.
+ * Returns null for an event that no longer exists or has ended: an ended
+ * event is read-only, and the check is repeated here so a change made between
+ * the caller's check and this write can't slip through.
+ */
+export async function updateEventDetails(eventId: string, details: EventDetails): Promise<Event | null> {
+  const { count } = await prisma.event.updateMany({
+    where: { id: eventId, status: { not: "ARCHIVED" } },
+    data: {
+      name: details.name,
+      timeZone: details.timeZone,
+      venue: details.venue,
+      colourOfTheDay: details.colourOfTheDay,
+    },
+  });
+  return count === 1 ? getEvent(eventId) : null;
 }

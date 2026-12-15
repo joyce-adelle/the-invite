@@ -38,6 +38,9 @@ const details = (overrides: Partial<AccessCardDetails> = {}): AccessCardDetails 
   status: "APPROVED",
   tableNumber: 7,
   checkInUrl: "https://invite.example.test/check-in/AAAAAAAAAAAAAAAAAAAAAAAA",
+  // Event #1's own text, so the default card is the one it has always had.
+  venue: "AB FOUNDATION CIVIC CENTER, ADO-EKITI",
+  colourOfTheDay: "WHITE AND OFI",
   ...overrides,
 });
 const makeCard = (overrides: Partial<AccessCardDetails> = {}) => createAccessCardPdf(details(overrides));
@@ -85,7 +88,9 @@ const widthOf = (text: string, size: number) =>
   (metrics.layout(text).glyphs.reduce((sum, glyph) => sum + glyph.advanceWidth, 0) / metrics.unitsPerEm) * size;
 
 const isMark = (text: string) => /^\p{M}$/u.test(text);
-const label = (text: string) => accessCard.staticText.find((l) => l.text === text)!;
+// Every label on the card: the fixed ones, and the two that come and go with the event's text.
+const allLabels = [...accessCard.staticText, accessCard.venue.label, accessCard.colourOfTheDay.label];
+const label = (text: string) => allLabels.find((l) => l.text === text)!;
 
 // The card has two name fields with the same rules: the guest's own name
 // first, then the host's name under "Guest Type". `above` and `below` are the
@@ -233,12 +238,110 @@ describe("access card PDF", () => {
 
     it("draws the fixed labels from the design too, including the one for the guest's name", async () => {
       const { drawn } = await readCard(await makeCard());
-      for (const fixed of accessCard.staticText) {
+      for (const fixed of allLabels) {
         const found = drawn.find((d) => d.text === fixed.text);
         assert.ok(found, `"${fixed.text}" is on the card`);
         assert.ok(near(found.x, box.x + fixed.x) && near(found.y, yOf(fixed.baseline)) && near(found.size, fixed.size));
       }
       assert.ok(drawn.some((d) => d.text === "Guest Name"));
+    });
+  });
+
+  describe("the event's own text", () => {
+    const drawnAt = (drawn: Drawn[], x: number, from: number, to: number) =>
+      drawn
+        .filter((d) => near(d.x, box.x + x) && !isMark(d.text) && d.y < yOf(from) && d.y > yOf(to))
+        .sort((a, b) => b.y - a.y);
+    const venueLines = (drawn: Drawn[]) =>
+      drawnAt(drawn, accessCard.venue.x, accessCard.venue.label.baseline, accessCard.colourOfTheDay.label.baseline);
+    const colourLines = (drawn: Drawn[]) =>
+      drawnAt(drawn, accessCard.colourOfTheDay.x, accessCard.colourOfTheDay.label.baseline, accessCard.tableNumber.baseline + 200);
+    const has = (drawn: Drawn[], text: string) => drawn.some((d) => d.text === text);
+
+    it("draws event #1's venue and colour exactly where they were, on two lines and one", async () => {
+      const { drawn } = await readCard(await makeCard());
+      const venue = venueLines(drawn);
+      assert.deepEqual(venue.map((d) => d.text), ["AB FOUNDATION CIVIC CENTER,", "ADO-EKITI"]);
+      assert.deepEqual(venue.map((d) => [d.y, d.size]), [
+        [yOf(100.73), 7.98],
+        [yOf(111.37), 7.98],
+      ]);
+      const colour = colourLines(drawn);
+      assert.deepEqual(colour.map((d) => d.text), ["WHITE AND OFI"]);
+      assert.ok(near(colour[0].y, yOf(136.0)) && near(colour[0].size, 7.45));
+    });
+
+    it("shows each event's own venue and colour, in capitals, and never another event's", async () => {
+      const { drawn } = await readCard(await makeCard({ venue: "Eko Hotel, Lagos", colourOfTheDay: "Royal blue" }));
+      assert.deepEqual(venueLines(drawn).map((d) => d.text), ["EKO HOTEL, LAGOS"]);
+      assert.deepEqual(colourLines(drawn).map((d) => d.text), ["ROYAL BLUE"]);
+      assert.ok(!drawn.some((d) => /FOUNDATION|ADO-EKITI|OFI/.test(d.text)), "nothing of event #1's");
+    });
+
+    it("leaves a block off, label and all, when the event has no text for it", async () => {
+      for (const [overrides, gone, kept] of [
+        [{ venue: null }, "Location", "Colour of the day"],
+        [{ venue: "" }, "Location", "Colour of the day"],
+        [{ colourOfTheDay: null }, "Colour of the day", "Location"],
+        [{ colourOfTheDay: "   " }, "Colour of the day", "Location"],
+      ] as const) {
+        const { drawn } = await readCard(await makeCard(overrides));
+        assert.ok(!has(drawn, gone), `${gone} is off the card for ${JSON.stringify(overrides)}`);
+        assert.ok(has(drawn, kept), `${kept} stays`);
+        assert.ok(has(drawn, "THIS CARD ADMITS ONE") && has(drawn, "Guest Name"), "the rest of the card is as it was");
+      }
+      const { drawn } = await readCard(await makeCard({ venue: null, colourOfTheDay: null }));
+      assert.ok(!has(drawn, "Location") && !has(drawn, "Colour of the day"));
+    });
+
+    it("also works for a card made with neither field given at all", async () => {
+      const { drawn } = await readCard(await createAccessCardPdf({ ...details(), venue: undefined, colourOfTheDay: undefined }));
+      assert.ok(!has(drawn, "Location") && !has(drawn, "Colour of the day"));
+    });
+
+    it("keeps a long venue inside its area: smaller first, then two lines, then cut short with an ellipsis", async () => {
+      const cfg = accessCard.venue;
+      const right = box.x + cfg.x + cfg.maxWidth + 0.01;
+      const venues = [
+        "Grand Ballroom, Federal Palace Hotel, Victoria Island, Lagos",
+        "The Marquee at the Banquet Hall of the International Conference Centre and Exhibition Grounds, Abuja, Federal Capital Territory",
+        "Supercalifragilisticexpialidocious Convention and Exhibition Pavilion",
+      ];
+      for (const venue of venues) {
+        const { drawn } = await readCard(await makeCard({ venue }));
+        const lines = venueLines(drawn);
+        assert.ok(lines.length >= 1 && lines.length <= 2, `${lines.length} lines for "${venue}"`);
+        for (const line of lines) {
+          assert.ok(line.size <= cfg.size + 0.01 && line.size >= cfg.minSize - 0.01, `size ${line.size}`);
+          assert.ok(box.x + cfg.x + widthOf(line.text, line.size) <= right, `"${line.text}" stays clear of the QR code`);
+        }
+        assert.ok(lines.every((d) => d.size === lines[0].size), "one size for the whole block");
+      }
+      const { drawn } = await readCard(await makeCard({ venue: venues[1] }));
+      assert.match(venueLines(drawn).at(-1)!.text, /…$/, "the last line is cut short");
+    });
+
+    it("keeps a long colour on one line, shrunk and then cut short", async () => {
+      const cfg = accessCard.colourOfTheDay;
+      const { drawn } = await readCard(
+        await makeCard({ colourOfTheDay: "Royal blue with gold trim and a touch of emerald green" }),
+      );
+      const lines = colourLines(drawn);
+      assert.equal(lines.length, 1);
+      assert.ok(box.x + cfg.x + widthOf(lines[0].text, lines[0].size) <= box.x + cfg.x + cfg.maxWidth + 0.01);
+      assert.ok(lines[0].size >= cfg.minSize - 0.01);
+    });
+
+    it("prints Yorùbá letters and tone marks in the venue", async () => {
+      const { drawn } = await readCard(await makeCard({ venue: `Ilé Àṣà, Ọ̀ṣun`, colourOfTheDay: `Funfun àti àwọ̀ ewé` }));
+      const text = [...venueLines(drawn), ...colourLines(drawn)].map((d) => d.text).join(" ");
+      assert.ok(!text.includes("?"), `no letter fell back to "?": ${text}`);
+      assert.ok(text.includes("ILÉ") && text.includes("FUNFUN"));
+    });
+
+    it("neutralises control and invisible characters, and prints a letter the font lacks as a question mark", async () => {
+      const { drawn } = await readCard(await makeCard({ venue: `Hall${ZERO_WIDTH_SPACE}${BELL} 中`, colourOfTheDay: "Red" }));
+      assert.deepEqual(venueLines(drawn).map((d) => d.text), ["HALL ?"]);
     });
   });
 
@@ -250,8 +353,8 @@ describe("access card PDF", () => {
         { name: "Guest Name", label: at("Guest Name"), answer: accessCard.guestName.baseline, last: accessCard.guestName.baseline },
         { name: "Guest Type", label: at("Guest Type"), answer: accessCard.hostName.baseline, last: accessCard.hostName.baseline },
         { name: "Table No.", label: at("Table No."), answer: accessCard.tableNumber.baseline, last: accessCard.tableNumber.baseline },
-        { name: "Location", label: at("Location"), answer: at("AB FOUNDATION CIVIC CENTER,"), last: at("ADO-EKITI") },
-        { name: "Colour of the day", label: at("Colour of the day"), answer: at("WHITE AND OFI"), last: at("WHITE AND OFI") },
+        { name: "Location", label: at("Location"), answer: accessCard.venue.baselines[0], last: accessCard.venue.baselines[1] },
+        { name: "Colour of the day", label: at("Colour of the day"), answer: accessCard.colourOfTheDay.baselines[0], last: accessCard.colourOfTheDay.baselines[0] },
       ];
     };
 

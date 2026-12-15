@@ -1,0 +1,53 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { updateEventDetails } from "@/lib/data/events";
+import { EVENT_ROLE } from "@/lib/roles";
+import { routes } from "@/lib/routes";
+import { requireEventWrite } from "@/lib/session";
+import { eventDetailsSchema } from "@/lib/validation/event";
+
+// An event's own details (/manage/<address>/settings), for its owners. Server
+// actions are public POST endpoints, so this checks for a signed-in, active
+// owner of the event, and that the event can be changed, before it reads
+// anything the browser sent. Only the four details in `eventDetailsSchema` are
+// ever saved: the address, status, email switch and tables are not an owner's
+// to change here.
+
+export type EventDetailsField = "name" | "timeZone" | "venue" | "colourOfTheDay";
+
+export type EventDetailsResult =
+  | { ok: true; message: string }
+  | { ok: false; message: string; fieldErrors?: Partial<Record<EventDetailsField, string>> };
+
+const GENERIC_ERROR = "Something went wrong on our side. Please try again.";
+
+export async function updateEventDetailsAction(slug: string, input: unknown): Promise<EventDetailsResult> {
+  const checked = await requireEventWrite(typeof slug === "string" ? slug : "", EVENT_ROLE.OWNER);
+  if ("refused" in checked) return { ok: false, message: checked.refused };
+  const { event } = checked.access;
+
+  const parsed = eventDetailsSchema.safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors: Partial<Record<EventDetailsField, string>> = {};
+    for (const issue of parsed.error.issues) {
+      const field = issue.path[0] as EventDetailsField | undefined;
+      if (field && !(field in fieldErrors)) fieldErrors[field] = issue.message;
+    }
+    return { ok: false, message: "Please check the details marked below.", fieldErrors };
+  }
+
+  try {
+    const saved = await updateEventDetails(event.id, parsed.data);
+    if (!saved) return { ok: false, message: "That event could not be found." };
+  } catch (error) {
+    console.error("Saving an event's details failed", error instanceof Error ? error.name : "unknown error");
+    return { ok: false, message: GENERIC_ERROR };
+  }
+
+  // The name is in every page's header, and the public pages and cards show the details.
+  revalidatePath(routes.manage(event.slug), "layout");
+  revalidatePath(routes.event(event.slug), "layout");
+  return { ok: true, message: "Your event's details were saved." };
+}

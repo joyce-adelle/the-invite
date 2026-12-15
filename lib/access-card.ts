@@ -26,9 +26,13 @@ import { GuestStatus, type Guest } from "@/types/guest";
 export type AccessCardDetails = Pick<Guest, "id" | "name" | "status" | "tableNumber"> & {
   hostName: string;
   checkInUrl: string;
+  /** The event's venue and colour of the day. Missing or empty leaves that block off the card. */
+  venue?: string | null;
+  colourOfTheDay?: string | null;
 };
 
 type NameField = typeof accessCard.hostName;
+type TextBlock = typeof accessCard.venue;
 
 // The template and the font are read once per server process.
 type Assets = { template: Uint8Array; fontBytes: Uint8Array; shaping: ShapingFont };
@@ -190,6 +194,26 @@ function layoutName(
   };
 }
 
+/**
+ * Fits an event's text in its block: at full size if it fits the lines the
+ * block has, otherwise a little smaller each step down to `minSize`, and only
+ * then is the end of the last line shortened with "…".
+ */
+function layoutBlock(clusters: Cluster[], font: PDFFont, { size, minSize, maxWidth, baselines }: TextBlock): NameLayout {
+  const widthAt = (at: number) => (line: Cluster[]) => font.widthOfTextAtSize(plain(line), at);
+  const maxLines = baselines.length;
+
+  for (let at = size; at >= minSize; at = Math.round((at - 0.1) * 100) / 100) {
+    const lines = wrap(clusters, widthAt(at), maxWidth);
+    if (lines.length <= maxLines) return { lines, size: at, baselines: baselines.slice(0, lines.length) };
+  }
+
+  const lines = wrap(clusters, widthAt(minSize), maxWidth);
+  const kept = lines.slice(0, maxLines - 1);
+  const remainder = lines.slice(maxLines - 1).flatMap((line, i) => (i === 0 ? line : [SPACE, ...line]));
+  return { lines: [...kept, ellipsize(remainder, widthAt(minSize), maxWidth)], size: minSize, baselines };
+}
+
 function draw(page: PDFPage, font: PDFFont, text: string, x: number, baseline: number, size: number) {
   // Positions in the config are measured down from the top of the visible card.
   // The page's visible area doesn't start at y = 0 in this template, so go
@@ -248,6 +272,18 @@ export async function createAccessCardPdf(card: AccessCardDetails): Promise<Uint
     draw(page, font, label.text, label.x, label.baseline, label.size);
   }
 
+  // The event's own text, each under its label. No text, no label.
+  for (const [text, block] of [
+    [card.venue, accessCard.venue],
+    [card.colourOfTheDay, accessCard.colourOfTheDay],
+  ] as const) {
+    const tidy = text ? printable(tidyName(text), supported) : "";
+    if (!tidy) continue;
+    draw(page, font, block.label.text, block.label.x, block.label.baseline, block.label.size);
+    const layout = layoutBlock(shape(tidy, shaping), font, block);
+    layout.lines.forEach((line, i) => drawClusters(page, font, line, block.x, layout.baselines[i], layout.size));
+  }
+
   // The host's name (under "Guest Type") and the guest's own name.
   for (const [text, field] of [
     [card.hostName, accessCard.hostName],
@@ -296,12 +332,29 @@ async function checkInUrlOf(guest: Guest): Promise<string> {
   return checkInUrl(guest.checkInToken ?? (await ensureCheckInToken(guest.eventId, guest.id)));
 }
 
-/** The card for a guest, naming the host who invited them. Throws if the host can't be found. */
-export async function createGuestAccessCard(guest: Guest): Promise<Uint8Array> {
+/** What the card says about the event itself. */
+type EventCardText = { venue: string | null; colourOfTheDay: string | null };
+
+/** The event's text for its cards. Throws if the event can't be found. */
+async function eventTextOf(eventId: string): Promise<EventCardText> {
+  const event = await getEvent(eventId);
+  if (!event) throw new Error(`Event ${eventId} no longer exists.`);
+  return event;
+}
+
+/**
+ * The card for a guest, naming the host who invited them and carrying their
+ * event's venue and colour. Throws if the host or event can't be found. Pass
+ * `eventText` when making many cards for one event, to read it once.
+ */
+export async function createGuestAccessCard(guest: Guest, eventText?: EventCardText): Promise<Uint8Array> {
+  const { venue, colourOfTheDay } = eventText ?? (await eventTextOf(guest.eventId));
   return createAccessCardPdf({
     ...guest,
     hostName: await hostNameOf(guest),
     checkInUrl: await checkInUrlOf(guest),
+    venue,
+    colourOfTheDay,
   });
 }
 
@@ -431,10 +484,17 @@ export async function sendAccessCard(
   const hostName = await hostNameOf(guest);
   // One address for both: the QR code in the PDF and the one in the email.
   const url = await checkInUrlOf(guest);
-  const pdf = await createAccessCardPdf({ ...guest, hostName, checkInUrl: url });
+  const event = await getEvent(guest.eventId);
+  if (!event) throw new Error(`Guest ${guest.id}'s event no longer exists.`);
+  const eventName = event.name;
+  const pdf = await createAccessCardPdf({
+    ...guest,
+    hostName,
+    checkInUrl: url,
+    venue: event.venue,
+    colourOfTheDay: event.colourOfTheDay,
+  });
   const qr = await createCheckInQr(url);
-  const eventName = (await getEvent(guest.eventId))?.name;
-  if (!eventName) throw new Error(`Guest ${guest.id}'s event no longer exists.`);
   const { subject, text, html } = cardEmail(guest, hostName, eventName);
 
   return sendEmail(

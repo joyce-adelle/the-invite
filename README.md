@@ -53,7 +53,7 @@ Transient problems (rate limiting, Resend outages, network errors) are retried u
 
 | Path | Purpose |
 | --- | --- |
-| [config/event.ts](config/event.ts) | The access card's design (one design for every event, for now). An event's name, time zone and settings are on the event, in the database |
+| [config/event.ts](config/event.ts) | The access card's design (one design for every event, for now). An event's own details (name, time zone, venue, colour of the day, email switch) are on the event, in the database |
 | [lib/routes.ts](lib/routes.ts) | Every address in the app, built from an event's address (its `slug`) |
 | [prisma/schema.prisma](prisma/schema.prisma) | Database schema (hosts, tables, guests); migrations in [prisma/migrations/](prisma/migrations/) |
 | [prisma/seed.ts](prisma/seed.ts) | Development data: two demo events with hosts and tables |
@@ -111,6 +111,10 @@ Everything an event has lives under its **address** (`slug`, like `iya-opeke-80`
 
 **Email** (`Event.emailEnabled`): off by default. When off, nothing is ever emailed, automatically or on purpose: managers download each card from the guest list and share it however they like, the "Send access card" action and the card-status badge are hidden, a manual send is refused with the reason, and guest-facing pages say the host will share the card instead of promising an email.
 
+**Event settings** (`/manage/<address>/settings`, owners only): name, time zone, venue and colour of the day, saved by [lib/actions/event-settings.ts](lib/actions/event-settings.ts), which checks for an owner of the event, and that the event can be changed, before it reads anything sent. Only those four details can be saved ([lib/validation/event.ts](lib/validation/event.ts)); the address, status, email switch and tables aren't an owner's to change here. The page also shows those facts read-only and has **Download a sample card**, a card for "Sample Guest" with the event's real text, so a long venue can be checked before guests get theirs. Like every change, it needs a live event: an ended event is read-only, and a draft only the platform Admin can change.
+
+**Downloading every card** (`/manage/<address>/cards`, managers and owners, ended events too): one ZIP with a PDF per approved guest, named `Table 03 - Tunde Bakare.pdf` so a folder sorts by table (two guests with one name become `… (2).pdf`). `?host=<id>` limits it to one host; the dashboard's **Download all cards** button follows the host filter. It is streamed ([lib/zip.ts](lib/zip.ts), [lib/card-archive.ts](lib/card-archive.ts)): each card is made, written and let go, so a big event never holds hundreds of PDFs in memory. A card that can't be made is left out and listed in `CARDS-THAT-FAILED.txt` inside the ZIP. For a very large event, check your host's time limit for one request.
+
 Making and opening events (until organisers can make their own):
 
 ```bash
@@ -132,7 +136,8 @@ Cards are generated on demand from **one** template, [template/access-card-templ
 
 - **Layout and wording** live in `accessCard` in [config/event.ts](config/event.ts).
 - **Two names:** the **guest's own** name comes first, at the top, with a "Guest Name" label. The template has no place for it, so the generator adds it, and every other field sits one slot lower. The "Guest Type" slot shows the **host's** name (read from the database, so a renamed host is picked up on the next card). Every label keeps its distance to its answer from the example card, and the gap between one answer and the next label is the same all the way down (a little tighter than the example, to fit the extra field). The positions are in `accessCard` in [config/event.ts](config/event.ts).
-- **Fixed labels:** the blank template's page 2 is only the artwork, so the labels from the example ("Guest Type", "Table No.", the location, "Colour of the day", "THIS CARD ADMITS ONE") are drawn by the generator from `staticText`. Set it to `[]` if they are added to the template artwork instead.
+- **Fixed labels:** the blank template's page 2 is only the artwork, so the labels from the example ("Guest Type", "Table No.", "THIS CARD ADMITS ONE") are drawn by the generator from `staticText`. Set it to `[]` if they are added to the template artwork instead.
+- **The event's own text:** the **Location** and **Colour of the day** blocks come from the event's `venue` and `colourOfTheDay` (`accessCard.venue` and `accessCard.colourOfTheDay` hold where they go). Each is printed in capitals under its label, kept clear of the QR code: at full size if it fits (the venue may take two lines), then a little smaller, and only then cut short with "…". An event with no text for a block leaves it off, label and all. Event #1 keeps the text its cards always had.
 - **Font:** Noto Sans Bold stands in for the design's Canva Sans Bold (not openly licensed). It covers Yorùbá letters and tone marks. See [template/fonts/README.md](template/fonts/README.md) to change it.
 - **Names (both fields):** shown in capitals. A long name shrinks to fit, then goes onto two lines, and only if it still doesn't fit is the end shortened with "…". Characters the font lacks print as "?".
 - **Deployment:** the template and font are read from disk, so `next.config.ts` lists them in `outputFileTracingIncludes`. Keep that list in step if you move them.

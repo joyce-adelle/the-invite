@@ -157,6 +157,12 @@ describe("migrating to many events", { skip: !isLocal && "DATABASE_URL is not a 
       assert.equal((await db.query(`SELECT count(*)::int AS n FROM accounts WHERE user_id = 'u-door'`)).rows[0].n, 1, "same password");
     });
 
+    it("gives event #1 the venue and colour its cards printed, and the checks on their length", async () => {
+      const { rows } = await db.query(`SELECT venue, colour_of_the_day FROM events WHERE id = $1`, [FIRST_EVENT]);
+      assert.deepEqual(rows, [{ venue: "AB FOUNDATION CIVIC CENTER, ADO-EKITI", colour_of_the_day: "WHITE AND OFI" }]);
+      await assert.rejects(db.query(`UPDATE events SET venue = '' WHERE id = $1`, [FIRST_EVENT]), /events_venue_length/);
+    });
+
     it("names the event role MANAGER and the guest flag created_by_manager, keeping every value", async () => {
       const { rows: roles } = await db.query(`SELECT unnest(enum_range(NULL::"EventRole"))::text AS role`);
       assert.deepEqual(roles.map((r) => r.role), ["OWNER", "MANAGER", "CHECK_IN"], "no ADMIN event role is left");

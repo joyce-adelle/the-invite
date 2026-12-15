@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Download } from "lucide-react";
 import { Suspense } from "react";
 
 import { AddGuestButton } from "@/components/app/manage/add-guest-button";
@@ -11,6 +12,8 @@ import { ListSkeleton } from "@/components/app/manage/list-skeleton";
 import { StatsCards } from "@/components/app/manage/stats-cards";
 import { StatusTabs } from "@/components/app/manage/status-tabs";
 import { PageHeader } from "@/components/common/page-header";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { requireEventRole } from "@/lib/session";
 import { EVENT_ROLE } from "@/lib/roles";
 import { routes } from "@/lib/routes";
@@ -43,6 +46,9 @@ export async function Dashboard({
     ? Object.values(host.byStatus).reduce((a, b) => a + b, 0)
     : counts.total;
 
+  // One ZIP of every approved guest's card (or the filtered host's).
+  const cardCount = (host ? host.byStatus : counts.byStatus).APPROVED;
+
   const hostOptions = counts.hosts.map((h) => ({ id: h.hostId, name: h.name }));
   const tablesByHost = Object.fromEntries(
     counts.hosts.map((h) => [h.hostId, h.tables]),
@@ -54,7 +60,18 @@ export async function Dashboard({
         title="Dashboard"
         description="Review invitation requests and manage approved guests."
         actions={
-          <AddGuestButton hosts={hostOptions} defaultHostId={host?.hostId} />
+          <div className="flex flex-wrap items-center gap-2">
+            {cardCount > 0 && (
+              <a
+                href={routes.manageAllCards(slug, host?.hostId)}
+                className={cn(buttonVariants({ variant: "outline" }))}
+              >
+                <Download aria-hidden />
+                {host ? `Download ${host.name}'s cards` : "Download all cards"} ({cardCount})
+              </a>
+            )}
+            <AddGuestButton hosts={hostOptions} defaultHostId={host?.hostId} />
+          </div>
         }
       />
 

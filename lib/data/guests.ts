@@ -38,6 +38,18 @@ export function findGuestsByEmail(eventId: string, email: string): Promise<Guest
   });
 }
 
+/**
+ * The guests who have an access card to download: approved and seated, in
+ * table order and then by name, optionally only one host's. Whole rows, since a
+ * card is made from them.
+ */
+export function getGuestsWithCards(eventId: string, hostId?: string): Promise<Guest[]> {
+  return prisma.guest.findMany({
+    where: { eventId, status: GuestStatus.APPROVED, tableNumber: { not: null }, ...(hostId ? { invitedBy: hostId } : {}) },
+    orderBy: [{ tableNumber: "asc" }, { normalizedName: "asc" }, { id: "asc" }],
+  });
+}
+
 /** Newest first. Filter by status and/or host id. */
 export function getGuests(
   eventId: string,

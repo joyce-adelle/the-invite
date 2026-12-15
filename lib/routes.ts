@@ -31,6 +31,10 @@ export const routes = {
   manageHosts: (slug: string) => `/manage/${slug}/hosts`,
   manageHost: (slug: string, hostId: string) => `/manage/${slug}/hosts/${enc(hostId)}`,
   manageAccounts: (slug: string) => `/manage/${slug}/accounts`,
+  manageSettings: (slug: string) => `/manage/${slug}/settings`,
+  manageSampleCard: (slug: string) => `/manage/${slug}/settings/sample-card`,
+  manageAllCards: (slug: string, hostId?: string) =>
+    `/manage/${slug}/cards${hostId ? `?host=${enc(hostId)}` : ""}`,
   manageGuestCard: (slug: string, guestId: string) => `/manage/${slug}/guests/${guestId}/access-card`,
 
   // The door.

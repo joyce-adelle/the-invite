@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Building2, Users } from "lucide-react";
+import { Building2, Settings, Users } from "lucide-react";
 
 import { formatDateTime } from "@/lib/format-date";
 import { buttonVariants } from "@/components/ui/button";
@@ -70,6 +70,19 @@ export async function ManageFrame({ slug, children }: { slug: string; children: 
                 <Building2 aria-hidden />
                 <span className="hidden md:inline">Hosts</span>
                 <span className="sr-only md:hidden">Hosts</span>
+              </Link>
+            )}
+            {role === EVENT_ROLE.OWNER && (
+              <Link
+                href={routes.manageSettings(slug)}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "text-muted-foreground",
+                )}
+              >
+                <Settings aria-hidden />
+                <span className="hidden md:inline">Settings</span>
+                <span className="sr-only md:hidden">Settings</span>
               </Link>
             )}
             <Link
