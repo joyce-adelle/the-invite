@@ -73,7 +73,7 @@ describe("keeping events apart", { skip: !isLocal && "DATABASE_URL is not a loca
   before(async () => {
     await removeFixtures();
     await prisma.user.create({
-      data: { id: STAFF, name: STAFF, email: `${STAFF}@scope-test.invalid`, username: STAFF, role: "check_in" },
+      data: { id: STAFF, name: STAFF, email: `${STAFF}@scope-test.invalid`, username: STAFF, role: "user" },
     });
     A = await makeSide(A_SLUG, "test-scope-host-a");
     B = await makeSide(B_SLUG, "test-scope-host-b");

@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import type { Event, Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { EVENT_SLUG_MAX, isEventSlug } from "@/lib/validation/event";
 
 // Events. Every host, table, guest, help request and door count belongs to one,
 // and every function in lib/data takes the event's id first and filters on it:
@@ -34,8 +35,6 @@ export const getCurrentEvent = cache(async (): Promise<Event> => {
 
 // --- Creating events ---
 
-export const EVENT_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-export const EVENT_SLUG_MAX = 60;
 export const EVENT_TABLES_LIMIT = 500;
 export const EVENT_SEATS_LIMIT = 50;
 
@@ -50,7 +49,7 @@ export type NewEvent = {
 };
 
 function checkNewEvent(input: NewEvent): string | null {
-  if (!EVENT_SLUG_PATTERN.test(input.slug) || input.slug.length > EVENT_SLUG_MAX) {
+  if (!isEventSlug(input.slug)) {
     return `An event's address needs lowercase letters, digits and single hyphens, at most ${EVENT_SLUG_MAX} characters.`;
   }
   if (!input.name.trim()) return "An event needs a name.";

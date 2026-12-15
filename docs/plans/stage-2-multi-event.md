@@ -168,6 +168,16 @@ As today, nobody can change their own account, an OWNER, or a platform super adm
   - **The target must have `ownerEventId === event.id`.** Anything else is not-found.
 - [app/api/auth/[...all]/route.ts](../../app/api/auth/[...all]/route.ts) keeps its allow-list (sign-in and sign-out only).
 
+### As built in PR 2 (where it differs from the above)
+
+- **Staff accounts are written by the app, not through Better Auth's internal adapter.** `insertStaffAccount` creates the user, its password hash (Better Auth's own hasher) and its membership in one write, the same way the seed makes the platform admin. Disabling sets `banned` and deletes the account's sessions; resetting a password replaces the credential's hash and deletes its sessions. Better Auth's admin API is configured for the platform super admin only (`adminRoles: ["super_admin"]`), and the tests prove an event's owner can't call it.
+- **The staff functions take the request's headers and the event** (`createStaffAccount(headers, event, …)`), and work out the caller's role in that event from their own session before anything else. The server actions pass the event from their access check.
+- **The placeholder email carries the event too** (`door1@<slug>.staff.invalid`): Better Auth needs a unique email on every account, and `door1@check-in.invalid` would collide between events.
+- **The old `requireAdmin()`, `requireCheckIn()` and `requireSuperAdmin()` keep their places** until PR 3, checking the person's role in `getCurrentEvent()`; `requireSuperAdmin` is now `requireOwner`. PR 3 replaces them with the slug-based `requireEventRole`.
+- **The `write` option** (an ended event is read-only, a draft only for the platform super admin) exists in `accessFor` and is tested, but isn't applied to any action until PR 3 gives them an event address.
+- **Database guards beyond the plan:** event staff are never platform super admins; a username carries a colon exactly when the account belongs to an event; and a trigger keeps a staff account out of every event but its own.
+- **Where an account is neither staff nor platform** (an organiser, from stage 5), it has no `ownerEventId`, may be a member of several events, and is listed in each but never changed from any of them (`managed: false`).
+
 ## 4. Addresses
 
 | Today | Stage 2 |

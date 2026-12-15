@@ -26,7 +26,7 @@ import {
   setStaffAccountDisabledAction,
   type StaffAccountActionResult,
 } from "@/lib/actions/staff-accounts";
-import { ROLE, type CreatableRole } from "@/lib/roles";
+import { EVENT_ROLE, type CreatableRole } from "@/lib/roles";
 import { parsePassword } from "@/lib/validation/account";
 
 function isRedirectError(error: unknown): boolean {
@@ -37,8 +37,8 @@ function isRedirectError(error: unknown): boolean {
 const OFFLINE = "We couldn't reach the server. Check your connection and try again.";
 
 const DISABLE_EFFECT: Record<CreatableRole, string> = {
-  [ROLE.CHECK_IN]: "can't sign in or check anyone in",
-  [ROLE.ADMIN]: "can't sign in or use the admin area",
+  [EVENT_ROLE.CHECK_IN]: "can't sign in or check anyone in",
+  [EVENT_ROLE.ADMIN]: "can't sign in or use the admin area",
 };
 
 /**

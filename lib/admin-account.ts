@@ -1,14 +1,15 @@
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 
 import type { PrismaClient } from "@/lib/generated/prisma/client";
-import { ROLE } from "@/lib/roles";
+import { PLATFORM_ROLE } from "@/lib/roles";
 import { MIN_PASSWORD_LENGTH, usernameSchema } from "@/lib/validation/account";
 import { randomUUID } from "node:crypto";
 
-// Making the super admin account. Used by the seed (prisma/seed.ts), not by the app:
-// there is no sign-up, and admins can only make check-in accounts in the app
-// (lib/staff-accounts.ts), so this is how the first admin, the default one, comes to exist. It
-// writes the rows Better Auth reads (a user, plus a credential account holding
+// Making the platform super admin account. Used by the seed (prisma/seed.ts), not
+// by the app: there is no sign-up, and an event's own staff are made in the app
+// (lib/staff-accounts.ts), so this is how the platform's first admin comes to
+// exist. It has a plain username (no event: "admin"), acts as an owner in every
+// event (lib/event-access.ts), and belongs to none. It writes the rows Better Auth reads (a user, plus a credential account holding
 // the password's scrypt hash, made with Better Auth's own hasher), so the
 // account signs in like any other.
 
@@ -31,10 +32,11 @@ export type AdminResult = AdminChange[] | "unchanged";
 /**
  * Creates the super admin, or makes sure the existing account is one, is
  * enabled and has this password. Safe to run again: nothing changes if it is
- * all already as given. An ordinary admin with this username is promoted. When
- * the password differs the old one stops working and any signed-in sessions of
- * that account end. Other super admins are left as they are: there can be more
- * than one.
+ * all already as given. An ordinary platform account with this username is
+ * promoted. When the password differs the old one stops working and any
+ * signed-in sessions of that account end. Other super admins are left as they
+ * are: there can be more than one. An event's staff can't be named here: their
+ * usernames carry the event ("slug:name"), and the plain name never matches.
  */
 export async function upsertAdmin(
   db: Pick<PrismaClient, "user" | "account" | "session" | "$transaction">,
@@ -68,7 +70,7 @@ export async function upsertAdmin(
         emailVerified: true,
         username,
         displayUsername: typed,
-        role: ROLE.SUPER_ADMIN,
+        role: PLATFORM_ROLE.SUPER_ADMIN,
         accounts: {
           create: { id: randomUUID(), accountId: id, providerId: "credential", password: await hashPassword(input.password) },
         },
@@ -77,21 +79,21 @@ export async function upsertAdmin(
     return ["created"];
   }
 
-  // A check-in account with this username is not quietly made an admin.
-  if (existing.role === ROLE.CHECK_IN) {
-    throw new Error(`"${username}" is already a check-in account. Choose another ADMIN_USERNAME.`);
+  // An event's staff account is never quietly made a platform admin.
+  if (existing.ownerEventId) {
+    throw new Error(`"${username}" is an event's staff account. Choose another ADMIN_USERNAME.`);
   }
 
   const changes: AdminChange[] = [];
   // A super admin can't be changed from the app, so the seed is how one is
-  // made from an ordinary admin, and how one comes back if it was ever disabled
-  // (say, as an ordinary admin, before ADMIN_USERNAME pointed at it).
-  if (existing.role !== ROLE.SUPER_ADMIN || existing.banned) {
+  // made from an ordinary account, and how one comes back if it was ever
+  // disabled.
+  if (existing.role !== PLATFORM_ROLE.SUPER_ADMIN || existing.banned) {
     await db.user.update({
       where: { id: existing.id },
-      data: { role: ROLE.SUPER_ADMIN, banned: false, banReason: null, banExpires: null },
+      data: { role: PLATFORM_ROLE.SUPER_ADMIN, banned: false, banReason: null, banExpires: null },
     });
-    if (existing.role !== ROLE.SUPER_ADMIN) changes.push("promoted");
+    if (existing.role !== PLATFORM_ROLE.SUPER_ADMIN) changes.push("promoted");
     if (existing.banned) changes.push("re-enabled");
   }
 

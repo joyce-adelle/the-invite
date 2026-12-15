@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { EVENT_SLUG_MAX } from "@/lib/validation/event";
+
 // Rules for usernames and passwords, for every account: shared by the check-in
 // account forms (instant feedback), their server actions (the check that
 // counts), the seed's admin account (lib/admin-account.ts) and Better Auth's
@@ -9,6 +11,29 @@ export const USERNAME_MIN_LENGTH = 3;
 export const USERNAME_MAX_LENGTH = 30;
 /** Better Auth's username plugin rules: letters, numbers, underscores and dots. Not case sensitive. */
 export const USERNAME_PATTERN = /^[a-zA-Z0-9_.]+$/;
+
+// How an event's staff sign in. Their accounts are stored as "<event slug>:<name>"
+// (lib/staff-accounts.ts) so two events can each have a "door1". The name part
+// follows the rules above; the slug can't contain a colon, so the first colon
+// always separates the two. Platform accounts have a plain username.
+export const STAFF_USERNAME_SEPARATOR = ":";
+
+/** What Better Auth accepts at sign-in: a plain username, or "<event slug>:<name>". Not case sensitive. */
+export const SIGN_IN_USERNAME_PATTERN = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*:)?[a-z0-9_.]+$/i;
+/** The longest sign-in username: an event slug, the separator and the longest name. */
+export const SIGN_IN_USERNAME_MAX_LENGTH = EVENT_SLUG_MAX + STAFF_USERNAME_SEPARATOR.length + USERNAME_MAX_LENGTH;
+
+/** The username a staff account is stored (and signs in) under: lowercase, with its event's slug in front. */
+export function staffUsername(eventSlug: string, name: string): string {
+  return `${eventSlug}${STAFF_USERNAME_SEPARATOR}${name}`.toLowerCase();
+}
+
+/** The sign-in username for what someone typed: the event (empty for a platform account) and their name. */
+export function signInUsername(eventSlug: string, name: string): string {
+  const slug = eventSlug.trim().toLowerCase();
+  const typed = name.trim();
+  return slug ? staffUsername(slug, typed) : typed;
+}
 
 export const MIN_PASSWORD_LENGTH = 8;
 /** Better Auth's own maximum. */

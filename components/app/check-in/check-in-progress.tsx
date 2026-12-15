@@ -8,7 +8,7 @@ import {
   getCheckInProgress,
   type Progress,
 } from "@/lib/data/physical-check-in";
-import { isAdmin } from "@/lib/roles";
+import { atLeast, EVENT_ROLE } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 const percent = ({ expected, arrived }: Progress) =>
@@ -48,8 +48,8 @@ const fraction = (p: Progress) => `${p.arrived} / ${p.expected}`;
  * the moment the page was loaded; Refresh reloads them.
  */
 export async function CheckInProgressView() {
-  const { user } = await requireCheckIn();
-  const admin = isAdmin(user);
+  const { user, role } = await requireCheckIn();
+  const admin = atLeast(role, EVENT_ROLE.ADMIN);
   const progress = await getCheckInProgress((await getCurrentEvent()).id, { withRecent: admin });
   const all: Progress = {
     expected: progress.digital.expected + progress.physical.expected,
@@ -71,7 +71,7 @@ export async function CheckInProgressView() {
 
   return (
     <>
-      <StaffBar user={user} />
+      <StaffBar user={user} role={role} />
       <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

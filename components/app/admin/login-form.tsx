@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import Field from "@/components/common/field";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
-import { useState } from "react";
+import { signInUsername } from "@/lib/validation/account";
+import { useEffect, useRef, useState } from "react";
 
 const INVALID_CREDENTIALS = "Incorrect username or password.";
 const TOO_MANY_ATTEMPTS =
@@ -15,12 +16,29 @@ const GENERIC_ERROR = "We couldn't sign you in. Please try again.";
 // Only reachable with the right password, so it gives nothing away.
 const DISABLED = "This account has been disabled. Please ask an event administrator.";
 
+/** The event staff last signed in to on this device, so they don't type it every time. */
+const REMEMBERED_EVENT = "the-invite:staff-event";
+
 /**
  * `next` is an address already checked by the server (safeReturnPath). Without
  * one, sign-in goes to the dashboard, which sends a check-in account on to its
- * own check-in page.
+ * own check-in page. `event` is the address (slug) from the sign-in link, if
+ * it had one: an event's staff sign in with it ("<event>:<name>"), and the
+ * platform's own admin leaves it empty.
  */
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, event }: { next?: string; event?: string }) {
+  const eventInput = useRef<HTMLInputElement>(null);
+  // Not in the link: fall back to what this device used last time.
+  useEffect(() => {
+    const input = eventInput.current;
+    if (!input || input.value) return;
+    try {
+      input.value = localStorage.getItem(REMEMBERED_EVENT) ?? "";
+    } catch {
+      // Storage can be blocked; the field just stays empty.
+    }
+  }, []);
+
   const [pending, setPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string>();
@@ -28,7 +46,9 @@ export function LoginForm({ next }: { next?: string }) {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const username = String(form.get("username") ?? "").trim();
+    const eventSlug = String(form.get("event") ?? "").trim().toLowerCase();
+    const name = String(form.get("username") ?? "").trim();
+    const username = name ? signInUsername(eventSlug, name) : "";
     const password = String(form.get("password") ?? "");
 
     if (!username || !password) {
@@ -57,6 +77,12 @@ export function LoginForm({ next }: { next?: string }) {
         setPending(false);
         return;
       }
+      try {
+        if (eventSlug) localStorage.setItem(REMEMBERED_EVENT, eventSlug);
+        else localStorage.removeItem(REMEMBERED_EVENT);
+      } catch {
+        // Not worth failing a sign-in over.
+      }
       // Better Auth is now loading the callbackURL; the form stays disabled until it does.
     } catch {
       setError(GENERIC_ERROR);
@@ -76,6 +102,28 @@ export function LoginForm({ next }: { next?: string }) {
       )}
 
       <Field
+        id="event"
+        label="Event"
+        hint="Your event's address, like iya-opeke-80. Leave it empty only if you sign in as the platform admin."
+        input={
+          <Input
+            ref={eventInput}
+            id="event"
+            name="event"
+            type="text"
+            defaultValue={event}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-describedby="event-hint"
+            disabled={pending}
+            className="h-11 bg-card px-3.5"
+          />
+        }
+      />
+
+      <Field
         id="username"
         label="Username"
         input={
@@ -87,7 +135,7 @@ export function LoginForm({ next }: { next?: string }) {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            autoFocus
+            autoFocus={Boolean(event)}
             required
             disabled={pending}
             className="h-11 bg-card px-3.5"

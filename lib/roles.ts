@@ -1,47 +1,61 @@
-// Who may do what. Three roles, stored in `users.role` by Better Auth's admin
-// plugin (lib/auth.ts):
-//   super_admin  made only by the seed (ADMIN_USERNAME). Everything an admin can
-//                do, plus the event's table settings, host management, and
-//                adding, disabling or resetting admins. Nobody can disable,
-//                reset or demote a super admin from the app.
-//   admin        runs the event: guests, cards, check-in, help requests and
-//                check-in accounts
-//   check_in     only the check-in pages: view a scanned guest and confirm entry
-// A disabled account (`banned`) has no permissions at all, whatever its role.
+// Who may do what. Two kinds of role, kept apart:
+//
+// PLATFORM role, `users.role` (Better Auth's admin plugin, lib/auth.ts):
+//   super_admin  runs the whole platform: made only by the seed
+//                (ADMIN_USERNAME). Acts as an owner in every event, and is the
+//                only account that may use Better Auth's own admin API.
+//   user         everyone else.
+//
+// EVENT role, a row in `event_members` (lib/event-access.ts), per event:
+//   OWNER        runs the event: everything an admin can do, plus hosts, tables
+//                and the event's admins
+//   ADMIN        guests, cards, check-in, help requests and check-in accounts
+//   CHECK_IN     only the check-in pages: view a scanned guest and confirm entry
+//
+// A role in one event gives nothing in another. A disabled account (`banned`)
+// has no permissions at all, whatever its roles.
 // No Node or server imports here, so pages and components can share it.
 
-export const ROLE = {
+export const PLATFORM_ROLE = {
   SUPER_ADMIN: "super_admin",
-  ADMIN: "admin",
-  CHECK_IN: "check_in",
+  USER: "user",
 } as const;
 
-export type Role = (typeof ROLE)[keyof typeof ROLE];
+export type PlatformRole = (typeof PLATFORM_ROLE)[keyof typeof PLATFORM_ROLE];
 
-/** The roles an account can be given in the app. A super admin is only ever made by the seed. */
-export type CreatableRole = typeof ROLE.ADMIN | typeof ROLE.CHECK_IN;
+export const EVENT_ROLE = {
+  OWNER: "OWNER",
+  ADMIN: "ADMIN",
+  CHECK_IN: "CHECK_IN",
+} as const;
 
-/** The fields of a Better Auth user that decide access. */
+export type EventRole = (typeof EVENT_ROLE)[keyof typeof EVENT_ROLE];
+
+/** The roles a staff account can be given in the app. An owner is only ever made by a platform super admin. */
+export type CreatableRole = typeof EVENT_ROLE.ADMIN | typeof EVENT_ROLE.CHECK_IN;
+
+const RANK: Record<EventRole, number> = {
+  [EVENT_ROLE.CHECK_IN]: 1,
+  [EVENT_ROLE.ADMIN]: 2,
+  [EVENT_ROLE.OWNER]: 3,
+};
+
+/** True when `role` is `min` or higher. No role at all is never enough. */
+export function atLeast(role: EventRole | null | undefined, min: EventRole): boolean {
+  return role != null && RANK[role] >= RANK[min];
+}
+
+/** The fields of a Better Auth user that decide platform access. */
 export type AccessUser = { role?: string | null; banned?: boolean | null };
 
 const isActive = (user: AccessUser) => user.banned !== true;
 
-/** Can do everything, including host management and managing admins. */
-export function isSuperAdmin(user: AccessUser): boolean {
-  return isActive(user) && user.role === ROLE.SUPER_ADMIN;
+/** Runs the platform, and is an owner in every event. */
+export function isPlatformSuperAdmin(user: AccessUser): boolean {
+  return isActive(user) && user.role === PLATFORM_ROLE.SUPER_ADMIN;
 }
 
-/** Full event access: the dashboard, guests, emails, support, check-in accounts. Super admins too. */
-export function isAdmin(user: AccessUser): boolean {
-  return isActive(user) && (user.role === ROLE.ADMIN || user.role === ROLE.SUPER_ADMIN);
-}
-
-/** May open a scanned invitation and confirm a check-in. */
-export function canCheckIn(user: AccessUser): boolean {
-  return isAdmin(user) || (isActive(user) && user.role === ROLE.CHECK_IN);
-}
-
-/** Where a user goes after signing in, when nothing more specific was asked for. */
-export function homeFor(user: AccessUser): string {
-  return isAdmin(user) ? "/admin" : "/check-in";
+/** Where someone goes after signing in, when nothing more specific was asked for. */
+export function homeFor(role: EventRole | null | undefined): string {
+  return atLeast(role, EVENT_ROLE.ADMIN) ? "/admin" : "/check-in";
 }

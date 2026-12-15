@@ -11,14 +11,14 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dashboardHref } from "@/lib/admin-filters";
-import { requireSuperAdmin } from "@/lib/admin-session";
+import { requireOwner } from "@/lib/admin-session";
 import { getHostSummary } from "@/lib/data/host-admin";
 import { getCurrentEvent } from "@/lib/data/events";
 import { cn } from "@/lib/utils";
 
 /** Super admins only: one host's overview, its tables, and everything that can be changed about it. */
 export async function HostDetail({ params }: { params: PageProps<"/admin/hosts/[id]">["params"] }) {
-  await requireSuperAdmin();
+  await requireOwner();
   const { id } = await params;
   const found = await getHostSummary((await getCurrentEvent()).id, id);
   if (!found) notFound();

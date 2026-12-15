@@ -282,7 +282,7 @@ describe("where an admin comes from", () => {
     assert.match(read("lib/auth.ts"), /disableSignUp: true/);
     assert.match(
       read("lib/auth.ts"),
-      /plugins: \[\s*username\(\),\s*admin\(\{/,
+      /plugins: \[\s*username\(\{[\s\S]*?\}\),\s*admin\(\{/,
     );
   });
 

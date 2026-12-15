@@ -9,14 +9,14 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requireSuperAdmin } from "@/lib/admin-session";
+import { requireOwner } from "@/lib/admin-session";
 import { getHostsOverview } from "@/lib/data/host-admin";
 import { getCurrentEvent } from "@/lib/data/events";
 import { cn } from "@/lib/utils";
 
 /** Super admins only: every host, its tables and guests, and the tables nobody has yet. */
 export async function HostsOverview() {
-  await requireSuperAdmin();
+  await requireOwner();
   const { settings, hosts, unassigned } = await getHostsOverview((await getCurrentEvent()).id);
 
   const assigned = hosts.reduce((sum, h) => sum + h.tables.length, 0);

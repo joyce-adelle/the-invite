@@ -83,8 +83,10 @@ describe("who can use the admin actions", () => {
   it("makes requireAdmin() refuse a check-in account, not just a signed-out visitor", () => {
     const session = readFileSync("lib/admin-session.ts", "utf8");
     const require = session.slice(session.indexOf("export async function requireAdmin"));
-    assert.match(require, /if \(!session\) redirect\("\/admin\/login"\)/);
-    assert.match(require, /if \(!isAdmin\(session\.user\)\) redirect\(/);
-    assert.match(session, /session && isAdmin\(session\.user\) \? session : null/, "getAdminSession too");
+    assert.match(require, /const access = await getAdminSession\(\);\s*if \(access\) return access;/);
+    assert.match(require, /redirect\(checkIn \? homeFor\(checkIn\.role\) : "\/admin\/login"\)/);
+    // The role is the person's in the current event, decided by lib/event-access.ts.
+    assert.match(session, /getAdminSession = \(\) => getAccess\(EVENT_ROLE\.ADMIN\)/);
+    assert.match(session, /accessFor\(await getCurrentSession\(\), await getCurrentEvent\(\), min\)/);
   });
 });

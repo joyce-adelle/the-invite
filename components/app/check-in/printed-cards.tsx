@@ -6,11 +6,11 @@ import { getCurrentEvent } from "@/lib/data/events";
 
 /** Counting in guests with printed cards, for door staff and admins. */
 export async function PrintedCards() {
-  const { user } = await requireCheckIn();
+  const { user, role } = await requireCheckIn();
   const hosts = await listHostsForCards((await getCurrentEvent()).id);
   return (
     <>
-      <StaffBar user={user} />
+      <StaffBar user={user} role={role} />
       <PhysicalCheckIn hosts={hosts} />
     </>
   );

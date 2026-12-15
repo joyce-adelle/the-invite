@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type { Event } from "@/lib/generated/prisma/client";
 
 // Each database test file works in an event of its own, made fresh in
-// `before` and removed, with everything in it, in `after`. Slugs start
+// `before` and removed, with everything in it (its staff accounts too), in `after`. Slugs start
 // "test-" and are unique per file, so files never see each other's data.
 
 /** Removes the event with this slug and everything that belongs to it. */
@@ -15,6 +15,9 @@ export async function deleteTestEvent(slug: string): Promise<void> {
   await prisma.invitationSupportRequest.deleteMany({ where: { eventId } });
   await prisma.table.deleteMany({ where: { eventId } });
   await prisma.host.deleteMany({ where: { eventId } });
+  // After the guests and door counts, which hold the people who made them in place.
+  await prisma.eventMember.deleteMany({ where: { eventId } });
+  await prisma.user.deleteMany({ where: { ownerEventId: eventId } });
   await prisma.event.delete({ where: { id: eventId } });
 }
 

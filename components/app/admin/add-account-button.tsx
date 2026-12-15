@@ -21,7 +21,7 @@ import {
   createAdminUserAction,
   createCheckInUserAction,
 } from "@/lib/actions/staff-accounts";
-import { ROLE, type CreatableRole } from "@/lib/roles";
+import { EVENT_ROLE, type CreatableRole } from "@/lib/roles";
 import {
   parseNewAccount,
   type AccountFieldErrors,
@@ -33,17 +33,17 @@ function isRedirectError(error: unknown): boolean {
 }
 
 const COPY = {
-  [ROLE.CHECK_IN]: {
+  [EVENT_ROLE.CHECK_IN]: {
     button: "Add check-in user",
     title: "Add a check-in user",
     description:
       "They sign in with this username and password and can only check guests in. Share the password with them yourself; it is never shown again.",
   },
-  [ROLE.ADMIN]: {
+  [EVENT_ROLE.ADMIN]: {
     button: "Add admin",
     title: "Add an admin",
     description:
-      "They run the event: guests, cards, check-in, help requests and check-in users. They can't change hosts, table settings or admin accounts; only super admins can. Share the password with them yourself; it is never shown again.",
+      "They run the event: guests, cards, check-in, help requests and check-in users. They can't change hosts, table settings or admin accounts; only the event's owners can. Share the password with them yourself; it is never shown again.",
   },
 } satisfies Record<CreatableRole, { button: string; title: string; description: string }>;
 
@@ -55,7 +55,7 @@ export function AddAccountButton({ role }: { role: CreatableRole }) {
     <>
       <Button
         size="sm"
-        variant={role === ROLE.ADMIN ? "outline" : "default"}
+        variant={role === EVENT_ROLE.ADMIN ? "outline" : "default"}
         onClick={() => setOpen(true)}
       >
         <UserPlus aria-hidden /> {copy.button}
@@ -75,7 +75,7 @@ export function AddAccountButton({ role }: { role: CreatableRole }) {
 }
 
 function AddForm({ role, onDone }: { role: CreatableRole; onDone: () => void }) {
-  const prefix = role === ROLE.ADMIN ? "new-admin" : "new-check-in";
+  const prefix = role === EVENT_ROLE.ADMIN ? "new-admin" : "new-check-in";
   const [pending, startTransition] = useTransition();
   const [values, setValues] = useState({ username: "", password: "" });
   const [errors, setErrors] = useState<AccountFieldErrors>({});
@@ -98,7 +98,7 @@ function AddForm({ role, onDone }: { role: CreatableRole; onDone: () => void }) 
     startTransition(async () => {
       try {
         const create =
-          role === ROLE.ADMIN ? createAdminUserAction : createCheckInUserAction;
+          role === EVENT_ROLE.ADMIN ? createAdminUserAction : createCheckInUserAction;
         const result = await create(parsed.data);
         if (!result.ok) {
           if (result.fieldErrors) setErrors(result.fieldErrors);

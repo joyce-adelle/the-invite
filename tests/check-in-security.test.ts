@@ -47,8 +47,8 @@ describe("who can see a guest at the door", () => {
 
   it("only offers sign-in a way back to a check-in address", () => {
     const gate = read("components/app/admin/login-gate.tsx");
-    assert.match(gate, /safeReturnPath\(\(await searchParams\)\.next\)/);
-    assert.match(gate, /if \(session && canCheckIn\(session\.user\)\) redirect\(next \?\? homeFor\(session\.user\)\)/);
+    assert.match(gate, /safeReturnPath\(params\.next\)/);
+    assert.match(gate, /const access = await getCheckInSession\(\);\s*if \(access\) redirect\(next \?\? homeFor\(access\.role\)\)/);
     assert.match(
       read("components/app/admin/login-form.tsx"),
       /callbackURL: next \?\? "\/admin"/,
@@ -167,36 +167,45 @@ describe("staff accounts, and who may manage them", () => {
     for (const name of names) {
       const start = actions.indexOf(`function ${name}(`);
       const body = actions.slice(start, actions.indexOf("\nexport ", start + 1) >>> 0 || undefined);
-      // Adding an admin needs a super admin; the rest an admin (lib/staff-accounts.ts narrows it further).
-      const required = name === "createAdminUserAction" ? "await requireSuperAdmin()" : "await requireAdmin()";
+      // Adding an admin needs an owner; the rest an admin (lib/staff-accounts.ts narrows it further).
+      const required = name === "createAdminUserAction" ? "await requireOwner()" : "await requireAdmin()";
       const check = body.indexOf(required);
       assert.ok(check > 0, `${name} checks ${required}`);
       assert.doesNotMatch(body.slice(0, check), /await\s+[A-Za-z]/, `${name} awaits nothing first`);
     }
   });
 
-  it("passes the acting admin's own headers to Better Auth, so it checks their role too", () => {
-    for (const call of ["createStaffAccount(await headers()", "setStaffAccountDisabled(await headers()", "resetStaffAccountPassword(await headers()"]) {
+  it("hands the acting admin's own headers and the event to the library, which checks their role in it again", () => {
+    for (const call of [
+      "createStaffAccount(await headers(), event,",
+      "setStaffAccountDisabled(await headers(), event,",
+      "resetStaffAccountPassword(await headers(), event,",
+    ]) {
       assert.ok(actions.includes(call), call);
     }
+    // The event comes from the admin's verified access, never from the browser.
+    assert.match(actions, /const \{ event \} = await requireAdmin\(\);/);
+    assert.match(actions, /const \{ event \} = await requireOwner\(\);/);
     // The role of a new account is fixed by which action was called, never sent by the browser.
-    assert.match(actions, /createCheckInUserAction[\s\S]*?return create\(ROLE\.CHECK_IN, input\)/);
-    assert.match(actions, /createAdminUserAction[\s\S]*?return create\(ROLE\.ADMIN, input\)/);
+    assert.match(actions, /createCheckInUserAction[\s\S]*?return create\(event, EVENT_ROLE\.CHECK_IN, input\)/);
+    assert.match(actions, /createAdminUserAction[\s\S]*?return create\(event, EVENT_ROLE\.ADMIN, input\)/);
+
     const lib = read("lib/staff-accounts.ts");
-    for (const api of ["createUser", "banUser", "unbanUser", "setUserPassword", "revokeUserSessions"]) {
-      assert.match(lib, new RegExp(`auth\\.api\\.${api}\\(\\{\\s*headers`), api);
-    }
-    // Every change goes through one guard: an active admin, never a super admin or themselves,
-    // and an admin only by a super admin.
-    assert.equal(lib.match(/await findManageable\(headers, id\)/g)?.length, 2, "both disabling and resetting use it");
-    const guard = lib.slice(lib.indexOf("async function findManageable"));
-    assert.match(guard, /if \(!session \|\| !isAdmin\(session\.user\)\)/);
-    assert.match(guard, /if \(account\.isSuperAdmin\)/);
-    assert.match(guard, /if \(account\.id === session\.user\.id\)/);
-    assert.match(guard, /if \(account\.role === ROLE\.ADMIN && !isSuperAdmin\(session\.user\)\)/);
-    assert.match(lib, /isSuperAdmin: user\.role === ROLE\.SUPER_ADMIN/, "a super admin is the role, not an environment variable");
+    // An event's staff are never managed through Better Auth's admin API: it knows nothing about events.
+    assert.doesNotMatch(lib, /auth\.api\.(createUser|banUser|unbanUser|setUserPassword|revokeUserSessions|setRole|removeUser)/);
+    // Every change goes through one guard: an admin of this event, an account made in this event,
+    // never an owner or themselves, and an admin only by an owner.
+    assert.equal(lib.match(/await findManageable\(headers, event, id\)/g)?.length, 2, "both disabling and resetting use it");
+    const guard = lib.slice(lib.indexOf("async function findManageable"), lib.indexOf("/** A username (or the email"));
+    assert.match(guard, /accessFromHeaders\(headers, event, EVENT_ROLE\.ADMIN\)/);
+    assert.match(guard, /where: \{ eventId: event\.id, userId: id, user: \{ ownerEventId: event\.id \} \}/);
+    assert.match(guard, /if \(account\.role === EVENT_ROLE\.OWNER\)/);
+    assert.match(guard, /if \(account\.id === access\.user\.id\)/);
+    assert.match(guard, /if \(account\.role === EVENT_ROLE\.ADMIN && access\.role !== EVENT_ROLE\.OWNER\)/);
     // And making an admin is checked in the library too, not only in the action.
-    assert.match(lib, /if \(role === ROLE\.ADMIN\) \{\s*const session = await auth\.api\.getSession\(\{ headers \}\);\s*if \(!session \|\| !isSuperAdmin\(session\.user\)\)/);
+    assert.match(lib, /if \(role === EVENT_ROLE\.ADMIN && access\.role !== EVENT_ROLE\.OWNER\) \{\s*throw new StaffAccountError\("FORBIDDEN"/);
+    // Writes are limited to the event's own accounts.
+    assert.match(lib, /updateMany\(\{\s*where: \{ id, ownerEventId: event\.id \}/);
   });
 
   it("keeps Better Auth's own admin endpoints unreachable over HTTP", () => {
@@ -204,12 +213,14 @@ describe("staff accounts, and who may manage them", () => {
     assert.match(route, /new Set\(\["\/api\/auth\/sign-in\/username", "\/api\/auth\/sign-out"\]\)/);
   });
 
-  it("gives a check-in account no admin rights in Better Auth, and refuses a disabled account everywhere", () => {
+  it("gives Better Auth's admin API to the platform super admin alone, and refuses a disabled account everywhere", () => {
     const authConfig = read("lib/auth.ts");
-    assert.match(authConfig, /\[ROLE\.CHECK_IN\]: ac\.newRole\(\{ user: \[\], session: \[\] \}\)/);
-    assert.match(authConfig, /adminRoles: \[ROLE\.SUPER_ADMIN, ROLE\.ADMIN\]/);
-    assert.match(authConfig, /defaultRole: ROLE\.CHECK_IN/);
+    assert.match(authConfig, /\[PLATFORM_ROLE\.USER\]: ac\.newRole\(\{ user: \[\], session: \[\] \}\)/);
+    assert.match(authConfig, /adminRoles: \[PLATFORM_ROLE\.SUPER_ADMIN\]/);
+    assert.match(authConfig, /defaultRole: PLATFORM_ROLE\.USER/);
     assert.match(read("lib/roles.ts"), /const isActive = \(user: AccessUser\) => user\.banned !== true;/);
+    // A disabled account has no role in any event.
+    assert.match(read("lib/event-access.ts"), /if \(user\.banned === true\) return null;/);
   });
 
   it("only shows a check-in account the check-in pages: its home needs the check-in permission", () => {

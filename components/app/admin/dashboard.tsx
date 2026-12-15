@@ -12,7 +12,7 @@ import { StatsCards } from "@/components/app/admin/stats-cards";
 import { StatusTabs } from "@/components/app/admin/status-tabs";
 import { PageHeader } from "@/components/common/page-header";
 import { requireAdmin } from "@/lib/admin-session";
-import { isSuperAdmin } from "@/lib/roles";
+import { EVENT_ROLE } from "@/lib/roles";
 import { parseFilters } from "@/lib/admin-filters";
 import { getDashboardCounts } from "@/lib/data/guests";
 import { getCurrentEvent } from "@/lib/data/events";
@@ -22,7 +22,7 @@ export async function Dashboard({
 }: {
   searchParams: PageProps<"/admin">["searchParams"];
 }) {
-  const { user } = await requireAdmin();
+  const { role } = await requireAdmin();
 
   const counts = await getDashboardCounts((await getCurrentEvent()).id);
   const filters = parseFilters(
@@ -90,7 +90,7 @@ export async function Dashboard({
             don&apos;t use capacity.
           </p>
         </div>
-        <HostCapacity hosts={counts.hosts} canManage={isSuperAdmin(user)} />
+        <HostCapacity hosts={counts.hosts} canManage={role === EVENT_ROLE.OWNER} />
       </section>
 
       <section aria-labelledby="guests-heading" className="space-y-4">

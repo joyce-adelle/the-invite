@@ -74,7 +74,7 @@ describe(
             name: id,
             email: `${id}@print-test.invalid`,
             username: id,
-            role: "check_in",
+            role: "user",
           },
         });
       }
@@ -437,9 +437,9 @@ describe("who can count printed cards", () => {
       "components/app/check-in/check-in-progress.tsx",
       "utf8",
     );
-    assert.match(view, /const \{ user \} = await requireCheckIn\(\);/);
+    assert.match(view, /const \{ user, role \} = await requireCheckIn\(\);/);
     assert.match(view, /getCheckInProgress\(\(await getCurrentEvent\(\)\)\.id, \{ withRecent: admin \}\)/);
-    assert.match(view, /const admin = isAdmin\(user\);/);
+    assert.match(view, /const admin = atLeast\(role, EVENT_ROLE\.ADMIN\);/);
   });
 
   it("checks the session on the printed-cards page before reading anything", () => {

@@ -10,26 +10,29 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireAdmin } from "@/lib/admin-session";
-import { isSuperAdmin, ROLE } from "@/lib/roles";
+import { EVENT_ROLE } from "@/lib/roles";
 import { listStaffAccounts, type StaffAccount } from "@/lib/staff-accounts";
 import { cn } from "@/lib/utils";
 
 /**
- * Admins only: every staff account. Any admin manages check-in users; only a
- * super admin adds or changes admins; nobody changes a super admin or their own
- * account here. The server enforces all of it (lib/staff-accounts.ts); this
+ * Admins only: every staff account of the event. Any admin manages check-in
+ * users; only an owner adds or changes admins; nobody changes an owner or their
+ * own account here. The server enforces all of it (lib/staff-accounts.ts); this
  * only hides what it would refuse.
  */
 export async function StaffAccounts() {
-  const { user: me } = await requireAdmin();
-  const superAdmin = isSuperAdmin(me);
-  const [admins, checkIns] = await Promise.all([listStaffAccounts("admins"), listStaffAccounts(ROLE.CHECK_IN)]);
+  const { user: me, event, role } = await requireAdmin();
+  const owner = role === EVENT_ROLE.OWNER;
+  const [admins, checkIns] = await Promise.all([
+    listStaffAccounts(event.id, "admins"),
+    listStaffAccounts(event.id, EVENT_ROLE.CHECK_IN),
+  ]);
 
   return (
     <div className="space-y-10">
       <PageHeader
         title="Staff accounts"
-        description="Who can sign in: super admins, admins who run the event, and check-in users for the door."
+        description="Who can sign in to this event: owners and admins who run it, and check-in users for the door."
         actions={
           <Link href="/admin" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
             <ArrowLeft aria-hidden /> Dashboard
@@ -37,17 +40,23 @@ export async function StaffAccounts() {
         }
       />
 
+      <p className="-mt-6 text-sm text-muted-foreground">
+        Staff sign in at{" "}
+        <code className="rounded bg-muted px-1.5 py-0.5 text-foreground">/admin/login?event={event.slug}</code> with their
+        username and password. Their event is <span className="font-medium text-foreground">{event.slug}</span>.
+      </p>
+
       <AccountsSection
         title="Admins"
         description={
-          superAdmin
-            ? "Super admins (made by the seed) can do everything and can't be changed here. You can add, disable or reset ordinary admins."
-            : "Only a super admin can add or change admins."
+          owner
+            ? "Owners can do everything and can't be changed here. You can add, disable or reset admins."
+            : "Only an owner can add or change admins."
         }
         accounts={admins}
         meId={me.id}
-        add={superAdmin ? ROLE.ADMIN : null}
-        canManage={(account) => superAdmin && account.role === ROLE.ADMIN}
+        add={owner ? EVENT_ROLE.ADMIN : null}
+        canManage={(account) => owner && account.role === EVENT_ROLE.ADMIN}
       />
 
       <AccountsSection
@@ -55,7 +64,7 @@ export async function StaffAccounts() {
         description="For door staff. They can only open a guest's QR code and confirm their check-in: no dashboard, guest list, emails or settings."
         accounts={checkIns}
         meId={me.id}
-        add={ROLE.CHECK_IN}
+        add={EVENT_ROLE.CHECK_IN}
         canManage={() => true}
         empty={{ title: "No check-in users yet", hint: "Add one for each person checking guests in at the door." }}
       />
@@ -76,7 +85,7 @@ function AccountsSection({
   description: string;
   accounts: StaffAccount[];
   meId: string;
-  add: typeof ROLE.ADMIN | typeof ROLE.CHECK_IN | null;
+  add: typeof EVENT_ROLE.ADMIN | typeof EVENT_ROLE.CHECK_IN | null;
   canManage: (account: StaffAccount) => boolean;
   empty?: { title: string; hint: string };
 }) {
@@ -118,18 +127,18 @@ function AccountsSection({
             <TableBody>
               {accounts.map((account) => {
                 const isMe = account.id === meId;
-                const manageable = !account.isSuperAdmin && !isMe && canManage(account);
+                const manageable = account.managed && account.role !== EVENT_ROLE.OWNER && !isMe && canManage(account);
                 return (
                   <TableRow key={account.id}>
                     <TableCell className="pl-4 font-medium">
                       <span className="inline-flex flex-wrap items-center gap-2">
-                        {account.isSuperAdmin ? (
+                        {account.role === EVENT_ROLE.OWNER ? (
                           <Crown className="size-4 text-gold" aria-hidden />
                         ) : (
-                          account.role === ROLE.ADMIN && <ShieldCheck className="size-4 text-olive" aria-hidden />
+                          account.role === EVENT_ROLE.ADMIN && <ShieldCheck className="size-4 text-olive" aria-hidden />
                         )}
                         {account.username}
-                        {account.isSuperAdmin && <Badge variant="outline">Super admin</Badge>}
+                        {account.role === EVENT_ROLE.OWNER && <Badge variant="outline">Owner</Badge>}
                         {isMe && <Badge variant="secondary">You</Badge>}
                       </span>
                     </TableCell>
@@ -147,7 +156,7 @@ function AccountsSection({
                       <DateCell value={account.updatedAt} time />
                     </TableCell>
                     <TableCell className="pr-4 text-right">
-                      {manageable && (account.role === ROLE.ADMIN || account.role === ROLE.CHECK_IN) ? (
+                      {manageable && (account.role === EVENT_ROLE.ADMIN || account.role === EVENT_ROLE.CHECK_IN) ? (
                         <AccountActions
                           user={{ id: account.id, username: account.username, disabled: account.disabled, role: account.role }}
                         />

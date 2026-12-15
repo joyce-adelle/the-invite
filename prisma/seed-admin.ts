@@ -1,8 +1,8 @@
-// The super admin, from ADMIN_USERNAME / ADMIN_PASSWORD (and optionally
+// The platform super admin, from ADMIN_USERNAME / ADMIN_PASSWORD (and optionally
 // ADMIN_EMAIL). Used by the development seed (prisma/seed.ts).
 // Skipped when neither is set, so hosts can be seeded alone. Run it again with
 // a new ADMIN_PASSWORD to change that account's password. It also makes an
-// existing ordinary admin with that username a super admin, and re-enables it.
+// existing ordinary platform account with that username a super admin, and re-enables it.
 //
 // Run on its own with `npm run db:seed:admin`.
 
@@ -21,19 +21,19 @@ export async function seedAdmin() {
   }
   const result = await upsertAdmin(prisma, { username, password, email: process.env.ADMIN_EMAIL });
   if (result === "unchanged") {
-    console.log(`Super admin "${username}" already exists with that password.`);
+    console.log(`Platform super admin "${username}" already exists with that password.`);
     return;
   }
   const said: Record<AdminChange, string> = {
-    created: `Created super admin "${username}".`,
-    promoted: `Made admin "${username}" a super admin.`,
+    created: `Created platform super admin "${username}".`,
+    promoted: `Made "${username}" a platform super admin.`,
     "re-enabled": `Re-enabled "${username}", which had been disabled.`,
     "password-changed": `Changed the password of "${username}" (their sessions were ended).`,
   };
   for (const change of result) console.log(said[change]);
 }
 
-// `npm run db:seed:admin`: only the super admin, without touching hosts or tables.
+// `npm run db:seed:admin`: only the platform super admin, without touching events.
 if (process.argv[1]?.endsWith("seed-admin.ts")) {
   seedAdmin()
     .catch((error) => {

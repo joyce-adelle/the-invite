@@ -6,7 +6,7 @@ import { getCheckInSession } from "@/lib/admin-session";
 import { getCheckInView } from "@/lib/data/check-in";
 import { getCurrentEvent } from "@/lib/data/events";
 import { isCheckInToken } from "@/lib/check-in/check-in-path";
-import { isAdmin } from "@/lib/roles";
+import { atLeast, EVENT_ROLE } from "@/lib/roles";
 
 /**
  * The page behind a guest's QR code. Who is looking comes first: nothing about
@@ -26,11 +26,11 @@ export async function CheckInContent({
   if (!session) return <RestrictedAccess token={token} />;
 
   const guest = isCheckInToken(token) ? await getCheckInView((await getCurrentEvent()).id, token) : null;
-  const canManage = isAdmin(session.user);
+  const canManage = atLeast(session.role, EVENT_ROLE.ADMIN);
 
   return (
     <>
-      <StaffBar user={session.user} />
+      <StaffBar user={session.user} role={session.role} />
       {guest ? (
         <CheckInPanel token={token} initial={guest} canManage={canManage} />
       ) : (

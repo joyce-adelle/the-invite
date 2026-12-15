@@ -10,11 +10,11 @@ import { requireCheckIn } from "@/lib/admin-session";
  * opens their own check-in page in the browser.
  */
 export async function CheckInHome() {
-  const { user } = await requireCheckIn();
+  const { user, role } = await requireCheckIn();
 
   return (
     <>
-      <StaffBar user={user} />
+      <StaffBar user={user} role={role} />
       <div className="rounded-2xl border border-gold/30 border-t-gold bg-card/90 p-6 shadow-md backdrop-blur-sm sm:p-8">
         <div className="flex flex-col items-center py-4 text-center">
           <div className="flex size-14 items-center justify-center rounded-full bg-secondary text-olive ring-1 ring-gold/40">

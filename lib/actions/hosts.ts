@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { requireSuperAdmin } from "@/lib/admin-session";
+import { requireOwner } from "@/lib/admin-session";
 import {
   assignTable,
   createHost,
@@ -18,9 +18,9 @@ import { isGuestError } from "@/lib/data/errors";
 import { setTableCardType } from "@/lib/data/guests";
 import { AccessCardType } from "@/lib/generated/prisma/enums";
 
-// Host and table management (/admin/hosts), for super admins only. Server
+// Host and table management (/admin/hosts), for the event's owners only. Server
 // actions are public POST endpoints, so each one checks for a signed-in, active
-// super admin itself before
+// owner of the event itself before
 // anything else, and validates its input. The rules live in
 // lib/data/host-admin.ts.
 
@@ -50,7 +50,7 @@ async function settle(
 }
 
 export async function createHostAction(name: string): Promise<HostActionResult> {
-  await requireSuperAdmin();
+  await requireOwner();
   return settle(async (eventId) => {
     const host = await createHost(eventId, name);
     return { message: `${host.name} was added. Give it some tables to seat its guests.`, hostId: host.id };
@@ -58,7 +58,7 @@ export async function createHostAction(name: string): Promise<HostActionResult> 
 }
 
 export async function renameHostAction(id: string, name: string): Promise<HostActionResult> {
-  await requireSuperAdmin();
+  await requireOwner();
   const hostId = hostIdSchema.safeParse(id);
   if (!hostId.success) return { ok: false, message: "That host could not be found." };
   return settle(async (eventId) => {
@@ -70,7 +70,7 @@ export async function renameHostAction(id: string, name: string): Promise<HostAc
 }
 
 export async function setHostAcceptingRequestsAction(id: string, accepting: boolean): Promise<HostActionResult> {
-  await requireSuperAdmin();
+  await requireOwner();
   const hostId = hostIdSchema.safeParse(id);
   if (!hostId.success || typeof accepting !== "boolean") return { ok: false, message: "That host could not be found." };
   return settle(async (eventId) => {
@@ -84,7 +84,7 @@ export async function setHostAcceptingRequestsAction(id: string, accepting: bool
 }
 
 export async function deleteHostAction(id: string): Promise<HostActionResult> {
-  await requireSuperAdmin();
+  await requireOwner();
   const hostId = hostIdSchema.safeParse(id);
   if (!hostId.success) return { ok: false, message: "That host could not be found." };
   return settle(async (eventId) => {
@@ -95,7 +95,7 @@ export async function deleteHostAction(id: string): Promise<HostActionResult> {
 
 /** Gives a table to a host, or with null, to nobody. */
 export async function assignTableAction(tableNumber: number, hostId: string | null): Promise<HostActionResult> {
-  await requireSuperAdmin();
+  await requireOwner();
   const table = tableSchema.safeParse(tableNumber);
   const host = hostId === null ? { success: true as const, data: null } : hostIdSchema.safeParse(hostId);
   if (!table.success || !host.success) return { ok: false, message: "Choose a valid table and host." };
@@ -107,7 +107,7 @@ export async function assignTableAction(tableNumber: number, hostId: string | nu
 }
 
 export async function setTableTypeAction(tableNumber: number, cardType: string): Promise<HostActionResult> {
-  await requireSuperAdmin();
+  await requireOwner();
   const table = tableSchema.safeParse(tableNumber);
   const type = z.enum(AccessCardType).safeParse(cardType);
   if (!table.success || !type.success) return { ok: false, message: "Choose a valid table and card type." };
@@ -119,7 +119,7 @@ export async function setTableTypeAction(tableNumber: number, cardType: string):
 }
 
 export async function updateEventSettingsAction(input: { maxTables: number; seatsPerTable: number }): Promise<HostActionResult> {
-  await requireSuperAdmin();
+  await requireOwner();
   return settle(async (eventId) => {
     const settings = await updateEventSettings(eventId, {
       maxTables: input?.maxTables,

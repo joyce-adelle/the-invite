@@ -11,7 +11,7 @@ import {
 } from "@/components/app/admin/support-notifications";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { requireAdmin } from "@/lib/admin-session";
-import { isSuperAdmin } from "@/lib/roles";
+import { EVENT_ROLE } from "@/lib/roles";
 import { getSupportNotifications } from "@/lib/data/support";
 import { getCurrentEvent } from "@/lib/data/events";
 import { SUPPORT_ISSUE_SHORT_LABELS } from "@/lib/support";
@@ -42,13 +42,13 @@ async function loadNotifications(): Promise<{
 
 /** The admin page chrome. Renders only for a signed-in admin; anyone else is sent to the login page. */
 export async function AdminFrame({ children }: { children: React.ReactNode }) {
-  const { user } = await requireAdmin();
+  const { user, role } = await requireAdmin();
   const notifications = await loadNotifications();
   return (
     <AdminShell
       actions={
         <div className="flex items-center gap-3">
-          {isSuperAdmin(user) && (
+          {role === EVENT_ROLE.OWNER && (
             <Link
               href="/admin/hosts"
               className={cn(
