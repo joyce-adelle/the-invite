@@ -88,15 +88,16 @@ describe("who can let a guest in", () => {
       action,
       /export async function confirmCheckInAction\(token: string\)/,
     );
-    assert.match(action, /checkInGuest\(token, session\.user\.id\)/);
+    // The event comes from the server too (getCurrentEvent until event addresses exist).
+    assert.match(action, /checkInGuest\(\(await getCurrentEvent\(\)\)\.id, token, session\.user\.id\)/);
     // No guest id, admin, status or time is accepted from the request.
     assert.doesNotMatch(action, /formData|adminEmail|checkedIn(At|By)\s*[:=]/);
   });
 
-  it("makes the decision in one conditional update that needs an approved guest and both fields empty", () => {
+  it("makes the decision in one conditional update that needs an approved guest of this event and both fields empty", () => {
     assert.match(
       data,
-      /updateMany\(\{\s*where: \{ checkInToken: token, status: GuestStatus\.APPROVED, checkedInAt: null, checkedInBy: null \},\s*data: \{ checkedInAt: new Date\(\), checkedInBy: adminId \}/,
+      /updateMany\(\{\s*where: \{ checkInToken: token, eventId, status: GuestStatus\.APPROVED, checkedInAt: null, checkedInBy: null \},\s*data: \{ checkedInAt: new Date\(\), checkedInBy: adminId \}/,
     );
     // Both fields are set in that single statement, and nowhere else.
     assert.equal(data.match(/checkedInAt: new Date\(\)/g)?.length, 1);
