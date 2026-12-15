@@ -25,6 +25,7 @@ import {
 } from "@/lib/data/physical-check-in";
 import { approveInvitation } from "@/lib/invitations";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 
 // Counting in guests with printed cards, and the check-in progress view,
 // against a real database. Own hosts ("test-print-…"), tables 9901+ and users
@@ -32,6 +33,9 @@ import { prisma } from "@/lib/prisma";
 const url = process.env.DATABASE_URL ?? "";
 const isLocal =
   /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+
+const EVENT_SLUG = "test-physical-check-in";
+let EVENT = "";
 
 const HOST = "test-print-a"; // tables 9901, 9902 printed (3 seats each), 9903 QR
 const OTHER = "test-print-b"; // table 9911 printed
@@ -42,7 +46,7 @@ const ok = async () => ({ id: "test-email-id" });
 const arrived = async (table: number) =>
   (
     await prisma.physicalArrival.aggregate({
-      where: { tableNumber: table, undoneAt: null },
+      where: { eventId: EVENT, tableNumber: table, undoneAt: null },
       _sum: { count: true },
     })
   )._sum.count ?? 0;
@@ -52,16 +56,7 @@ describe(
   { skip: !isLocal && "DATABASE_URL is not a local database" },
   () => {
     const removeFixtures = async () => {
-      await prisma.physicalArrival.deleteMany({
-        where: { tableNumber: { in: [9901, 9902, 9903, 9911, 9912] } },
-      });
-      await prisma.guest.deleteMany({
-        where: { invitedBy: { in: [HOST, OTHER] } },
-      });
-      await prisma.table.deleteMany({
-        where: { number: { in: [9901, 9902, 9903, 9911, 9912] } },
-      });
-      await prisma.host.deleteMany({ where: { id: { in: [HOST, OTHER] } } });
+      await deleteTestEvent(EVENT_SLUG); // first: its door counts and check-ins hold the staff in place
       await prisma.user.deleteMany({
         where: { id: { in: [STAFF, OTHER_STAFF] } },
       });
@@ -71,6 +66,7 @@ describe(
     beforeEach(async () => {
       mock.method(console, "error", () => {});
       await removeFixtures();
+      EVENT = (await createTestEvent(EVENT_SLUG)).id;
       for (const id of [STAFF, OTHER_STAFF]) {
         await prisma.user.create({
           data: {
@@ -85,6 +81,8 @@ describe(
       await prisma.host.create({
         data: {
           id: HOST,
+        eventId: EVENT,
+        slug: HOST,
           name: "Print Family",
           capacity: 9,
           tables: {
@@ -99,6 +97,8 @@ describe(
       await prisma.host.create({
         data: {
           id: OTHER,
+        eventId: EVENT,
+        slug: OTHER,
           name: "Other Print",
           capacity: 3,
           tables: {
@@ -107,7 +107,7 @@ describe(
         },
       });
       await prisma.table.create({
-        data: { number: 9912, capacity: 3, cardType: "PHYSICAL", hostId: null },
+        data: { eventId: EVENT, number: 9912, capacity: 3, cardType: "PHYSICAL", hostId: null },
       });
     });
     afterEach(async () => {
@@ -121,7 +121,7 @@ describe(
 
     describe("checking the card", () => {
       it("finds the host's printed table, with nothing counted yet", async () => {
-        const result = await lookupPhysicalTable(HOST, 9901);
+        const result = await lookupPhysicalTable(EVENT, HOST, 9901);
         assert.equal(result.outcome, "ok");
         assert.ok(result.outcome === "ok");
         assert.deepEqual(
@@ -138,48 +138,48 @@ describe(
       });
 
       it("says when the table is another host's, nobody's, a QR table, or doesn't exist", async () => {
-        assert.deepEqual(await lookupPhysicalTable(HOST, 9911), {
+        assert.deepEqual(await lookupPhysicalTable(EVENT, HOST, 9911), {
           outcome: "wrong-host",
           tableNumber: 9911,
           hostName: "Print Family",
           actualHostName: "Other Print",
         });
-        assert.deepEqual(await lookupPhysicalTable(HOST, 9912), {
+        assert.deepEqual(await lookupPhysicalTable(EVENT, HOST, 9912), {
           outcome: "wrong-host",
           tableNumber: 9912,
           hostName: "Print Family",
           actualHostName: null,
         });
-        assert.deepEqual(await lookupPhysicalTable(HOST, 9903), {
+        assert.deepEqual(await lookupPhysicalTable(EVENT, HOST, 9903), {
           outcome: "digital",
           tableNumber: 9903,
           hostName: "Print Family",
         });
-        assert.deepEqual(await lookupPhysicalTable(HOST, 99999), {
+        assert.deepEqual(await lookupPhysicalTable(EVENT, HOST, 99999), {
           outcome: "not-found",
           tableNumber: 99999,
         });
-        assert.deepEqual(await lookupPhysicalTable("no-such-host", 9901), {
+        assert.deepEqual(await lookupPhysicalTable(EVENT, "no-such-host", 9901), {
           outcome: "not-found",
           tableNumber: 9901,
         });
       });
 
       it("offers staff only hosts that have printed tables", async () => {
-        const hosts = (await listHostsForCards()).map((h) => h.id);
+        const hosts = (await listHostsForCards(EVENT)).map((h) => h.id);
         assert.ok(hosts.includes(HOST) && hosts.includes(OTHER));
       });
     });
 
     describe("counting arrivals", () => {
       it("adds arrivals up, recording who counted them, and reports the table full", async () => {
-        const first = await recordPhysicalArrivals(HOST, 9901, 2, STAFF);
+        const first = await recordPhysicalArrivals(EVENT, HOST, 9901, 2, STAFF);
         assert.equal(first.outcome, "recorded");
         assert.ok(first.outcome === "recorded");
         assert.equal(first.table.arrived, 2);
         assert.equal(first.table.entries[0].recordedBy, STAFF);
 
-        const second = await recordPhysicalArrivals(HOST, 9901, 1, OTHER_STAFF);
+        const second = await recordPhysicalArrivals(EVENT, HOST, 9901, 1, OTHER_STAFF);
         assert.ok(second.outcome === "recorded");
         assert.equal(second.table.arrived, 3);
         assert.deepEqual(
@@ -192,8 +192,8 @@ describe(
       });
 
       it("never goes past the table's seats, and records nothing when it would", async () => {
-        await recordPhysicalArrivals(HOST, 9901, 2, STAFF);
-        const tooMany = await recordPhysicalArrivals(HOST, 9901, 2, STAFF);
+        await recordPhysicalArrivals(EVENT, HOST, 9901, 2, STAFF);
+        const tooMany = await recordPhysicalArrivals(EVENT, HOST, 9901, 2, STAFF);
         assert.equal(tooMany.outcome, "too-many");
         assert.ok(tooMany.outcome === "too-many");
         assert.equal(tooMany.remaining, 1);
@@ -202,11 +202,11 @@ describe(
 
       it("refuses a card that doesn't match, recording nothing", async () => {
         assert.equal(
-          (await recordPhysicalArrivals(HOST, 9911, 1, STAFF)).outcome,
+          (await recordPhysicalArrivals(EVENT, HOST, 9911, 1, STAFF)).outcome,
           "wrong-host",
         );
         assert.equal(
-          (await recordPhysicalArrivals(HOST, 9903, 1, STAFF)).outcome,
+          (await recordPhysicalArrivals(EVENT, HOST, 9903, 1, STAFF)).outcome,
           "digital",
         );
         assert.equal(
@@ -215,13 +215,13 @@ describe(
           }),
           0,
         );
-        await assert.rejects(recordPhysicalArrivals(HOST, 9901, 0, STAFF));
+        await assert.rejects(recordPhysicalArrivals(EVENT, HOST, 9901, 0, STAFF));
       });
 
       it("lets exactly as many in as there are seats when phones record at the same moment", async () => {
         const results = await Promise.all(
           Array.from({ length: 6 }, (_, i) =>
-            recordPhysicalArrivals(HOST, 9902, 1, i % 2 ? STAFF : OTHER_STAFF),
+            recordPhysicalArrivals(EVENT, HOST, 9902, 1, i % 2 ? STAFF : OTHER_STAFF),
           ),
         );
         assert.equal(results.filter((r) => r.outcome === "recorded").length, 3);
@@ -232,11 +232,11 @@ describe(
 
     describe("undoing a mistake", () => {
       it("takes the entry off the count, keeps it with who undid it, and only once", async () => {
-        const recorded = await recordPhysicalArrivals(HOST, 9901, 2, STAFF);
+        const recorded = await recordPhysicalArrivals(EVENT, HOST, 9901, 2, STAFF);
         assert.ok(recorded.outcome === "recorded");
         const id = recorded.table.entries[0].id;
 
-        const undone = await undoPhysicalArrival(id, OTHER_STAFF);
+        const undone = await undoPhysicalArrival(EVENT, id, OTHER_STAFF);
         assert.equal(undone.outcome, "undone");
         assert.ok(undone.outcome === "undone");
         assert.equal(undone.table.arrived, 0);
@@ -247,12 +247,12 @@ describe(
         assert.ok(row.undoneAt);
 
         assert.equal(
-          (await undoPhysicalArrival(id, STAFF)).outcome,
+          (await undoPhysicalArrival(EVENT, id, STAFF)).outcome,
           "already-undone",
         );
         assert.equal(
           (
-            await undoPhysicalArrival(
+            await undoPhysicalArrival(EVENT,
               "00000000-0000-4000-8000-000000000000",
               STAFF,
             )
@@ -261,7 +261,7 @@ describe(
         );
         // The seats are free again.
         assert.equal(
-          (await recordPhysicalArrivals(HOST, 9901, 3, STAFF)).outcome,
+          (await recordPhysicalArrivals(EVENT, HOST, 9901, 3, STAFF)).outcome,
           "recorded",
         );
       });
@@ -269,11 +269,11 @@ describe(
       it("can't be half recorded, or count nobody: the database refuses", async () => {
         await assert.rejects(
           prisma.physicalArrival.create({
-            data: { tableNumber: 9901, count: 0, recordedBy: STAFF },
+            data: { eventId: EVENT, tableNumber: 9901, count: 0, recordedBy: STAFF },
           }),
         );
         const entry = await prisma.physicalArrival.create({
-          data: { tableNumber: 9901, count: 1, recordedBy: STAFF },
+          data: { eventId: EVENT, tableNumber: 9901, count: 1, recordedBy: STAFF },
         });
         await assert.rejects(
           prisma.physicalArrival.update({
@@ -286,37 +286,37 @@ describe(
 
     describe("protecting counted tables", () => {
       it("won't move a table, or make it QR, once printed-card guests have been counted in", async () => {
-        await recordPhysicalArrivals(HOST, 9901, 1, STAFF);
+        await recordPhysicalArrivals(EVENT, HOST, 9901, 1, STAFF);
         await assert.rejects(
-          assignTable(9901, OTHER),
+          assignTable(EVENT, 9901, OTHER),
           (e) =>
             e instanceof HostAdminError &&
             /already been counted in at table 9901/.test(e.message),
         );
         await assert.rejects(
-          setTableCardType(9901, "DIGITAL"),
+          setTableCardType(EVENT, 9901, "DIGITAL"),
           /already been counted in at table 9901/,
         );
         const table = await prisma.table.findUniqueOrThrow({
-          where: { number: 9901 },
+          where: { eventId_number: { eventId: EVENT, number: 9901 } },
         });
         assert.deepEqual([table.hostId, table.cardType], [HOST, "PHYSICAL"]);
       });
 
       it("lets it move again once the count is undone", async () => {
-        const recorded = await recordPhysicalArrivals(HOST, 9901, 1, STAFF);
+        const recorded = await recordPhysicalArrivals(EVENT, HOST, 9901, 1, STAFF);
         assert.ok(recorded.outcome === "recorded");
-        await undoPhysicalArrival(recorded.table.entries[0].id, STAFF);
-        assert.equal((await assignTable(9901, OTHER)).changed, true);
+        await undoPhysicalArrival(EVENT, recorded.table.entries[0].id, STAFF);
+        assert.equal((await assignTable(EVENT, 9901, OTHER)).changed, true);
       });
     });
 
     describe("progress", () => {
       it("counts printed and QR arrivals against what's expected, per host and table", async () => {
-        await recordPhysicalArrivals(HOST, 9901, 2, STAFF);
-        const a = await approveInvitation(
+        await recordPhysicalArrivals(EVENT, HOST, 9901, 2, STAFF);
+        const a = await approveInvitation(EVENT,
           (
-            await createGuest({
+            await createGuest(EVENT, {
               name: "Zzprint Qr One",
               email: "q1@print-test.invalid",
               invitedBy: HOST,
@@ -324,9 +324,9 @@ describe(
           ).id,
           ok,
         );
-        await approveInvitation(
+        await approveInvitation(EVENT,
           (
-            await createGuest({
+            await createGuest(EVENT, {
               name: "Zzprint Qr Two",
               email: "q2@print-test.invalid",
               invitedBy: HOST,
@@ -334,9 +334,9 @@ describe(
           ).id,
           ok,
         );
-        await checkInGuest(a.guest.checkInToken!, STAFF);
+        await checkInGuest(EVENT, a.guest.checkInToken!, STAFF);
 
-        const progress = await getCheckInProgress({ withRecent: false });
+        const progress = await getCheckInProgress(EVENT, { withRecent: false });
         const host = progress.hosts.find((h) => h.id === HOST)!;
         assert.deepEqual(host.physical, { expected: 6, arrived: 2 });
         assert.deepEqual(host.digital, { expected: 2, arrived: 1 });
@@ -354,10 +354,10 @@ describe(
       });
 
       it("has no names for check-in accounts, and the latest arrivals for admins", async () => {
-        await recordPhysicalArrivals(HOST, 9901, 1, STAFF);
-        const g = await approveInvitation(
+        await recordPhysicalArrivals(EVENT, HOST, 9901, 1, STAFF);
+        const g = await approveInvitation(EVENT,
           (
-            await createGuest({
+            await createGuest(EVENT, {
               name: "Zzprint Named",
               email: "n@print-test.invalid",
               invitedBy: HOST,
@@ -365,16 +365,16 @@ describe(
           ).id,
           ok,
         );
-        await checkInGuest(g.guest.checkInToken!, OTHER_STAFF);
+        await checkInGuest(EVENT, g.guest.checkInToken!, OTHER_STAFF);
 
-        const staff = await getCheckInProgress({ withRecent: false });
+        const staff = await getCheckInProgress(EVENT, { withRecent: false });
         assert.equal(staff.recent, null);
         assert.ok(
           !JSON.stringify(staff).includes("Zzprint Named"),
           "no guest names at all",
         );
 
-        const admin = await getCheckInProgress({ withRecent: true });
+        const admin = await getCheckInProgress(EVENT, { withRecent: true });
         assert.ok(
           admin.recent?.some(
             (r) =>
@@ -428,7 +428,7 @@ describe("who can count printed cards", () => {
     // Whoever is recorded comes from the session, never the browser.
     assert.match(
       actions,
-      /const session = await getCheckInSession\(\);\s*if \(!session\) return \{ outcome: "unauthorized" \};\s*try \{\s*return await operation\(session\.user\.id\)/,
+      /const session = await getCheckInSession\(\);\s*if \(!session\) return \{ outcome: "unauthorized" \};\s*try \{\s*return await operation\(session\.user\.id, \(await getCurrentEvent\(\)\)\.id\)/,
     );
   });
 
@@ -438,7 +438,7 @@ describe("who can count printed cards", () => {
       "utf8",
     );
     assert.match(view, /const \{ user \} = await requireCheckIn\(\);/);
-    assert.match(view, /getCheckInProgress\(\{ withRecent: admin \}\)/);
+    assert.match(view, /getCheckInProgress\(\(await getCurrentEvent\(\)\)\.id, \{ withRecent: admin \}\)/);
     assert.match(view, /const admin = isAdmin\(user\);/);
   });
 
@@ -449,7 +449,7 @@ describe("who can count printed cards", () => {
     );
     assert.ok(
       page.indexOf("await requireCheckIn()") <
-        page.indexOf("await listHostsForCards()"),
+        page.indexOf("await listHostsForCards("),
     );
   });
 });
