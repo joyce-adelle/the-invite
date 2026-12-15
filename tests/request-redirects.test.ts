@@ -7,6 +7,7 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from "node:t
 
 import { handleInvitationRequest } from "@/lib/invitation-request";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 
 // What a guest sees after sending a request: a saved request and a name that
 // is already registered each go to a page of their own, and everything else
@@ -14,6 +15,9 @@ import { prisma } from "@/lib/prisma";
 // only against a local database.
 const url = process.env.DATABASE_URL ?? "";
 const isLocal = /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+
+const EVENT_SLUG = "test-request-redirects";
+let EVENT = "";
 
 const HOST_ID = "test-redirect";
 
@@ -23,19 +27,17 @@ function form(values: Record<string, string>) {
   return data;
 }
 
-const submit = (values: Record<string, string>) => handleInvitationRequest(form(values));
+const submit = (values: Record<string, string>) => handleInvitationRequest(EVENT, form(values));
 
 describe("where a request leads", { skip: !isLocal && "DATABASE_URL is not a local database" }, () => {
-  const removeFixtures = async () => {
-    await prisma.guest.deleteMany({ where: { invitedBy: HOST_ID } });
-    await prisma.table.deleteMany({ where: { hostId: HOST_ID } });
-    await prisma.host.deleteMany({ where: { id: HOST_ID } });
-  };
+  const removeFixtures = () => deleteTestEvent(EVENT_SLUG);
 
   before(async () => {
-    await removeFixtures();
+    EVENT = (await createTestEvent(EVENT_SLUG)).id;
     await prisma.host.create({
-      data: { id: HOST_ID, name: "Redirect Family", capacity: 1, tables: { create: [{ number: 9401, capacity: 1 }] } },
+      data: { id: HOST_ID,
+        eventId: EVENT,
+        slug: HOST_ID, name: "Redirect Family", capacity: 1, tables: { create: [{ number: 9401, capacity: 1 }] } },
     });
   });
   beforeEach(() => {
@@ -48,15 +50,15 @@ describe("where a request leads", { skip: !isLocal && "DATABASE_URL is not a loc
   });
 
   it("sends a saved request to the received page", async () => {
-    assert.deepEqual(await submit({ name: "Zzredirect Ada", email: "ada@redirect-test.invalid", hostId: HOST_ID }), {
-      goto: { hostId: HOST_ID, page: "received" },
+    assert.deepEqual(await submit({ name: "Zzredirect Ada", email: "ada@redirect-test.invalid", hostSlug: HOST_ID }), {
+      goto: { hostSlug: HOST_ID, page: "received" },
     });
     assert.equal(await prisma.guest.count({ where: { invitedBy: HOST_ID } }), 1);
   });
 
   it("sends a name that is already registered to the help page, keeping the form behind it", async () => {
-    assert.deepEqual(await submit({ name: "zzredirect  ADA", email: "other@redirect-test.invalid", hostId: HOST_ID }), {
-      goto: { hostId: HOST_ID, page: "help" },
+    assert.deepEqual(await submit({ name: "zzredirect  ADA", email: "other@redirect-test.invalid", hostSlug: HOST_ID }), {
+      goto: { hostSlug: HOST_ID, page: "help" },
     });
     assert.equal(await prisma.guest.count({ where: { invitedBy: HOST_ID } }), 1, "no second guest is made");
   });
@@ -64,21 +66,21 @@ describe("where a request leads", { skip: !isLocal && "DATABASE_URL is not a loc
   it("keeps a host with no invitations left on the form, which shows that instead", async () => {
     await prisma.host.update({ where: { id: HOST_ID }, data: { capacity: 1 } });
     await prisma.guest.update({
-      where: { normalizedName: "zzredirectada" },
+      where: { eventId_normalizedName: { eventId: EVENT, normalizedName: "zzredirectada" } },
       data: { status: "APPROVED", tableNumber: 9401, approvedAt: new Date() },
     });
-    const outcome = await submit({ name: "Zzredirect Cy", email: "cy@redirect-test.invalid", hostId: HOST_ID });
+    const outcome = await submit({ name: "Zzredirect Cy", email: "cy@redirect-test.invalid", hostSlug: HOST_ID });
     assert.ok("state" in outcome && outcome.state.hostFull);
   });
 
   it("keeps invalid input on the form, with the field errors", async () => {
-    const outcome = await submit({ name: "", email: "nope", hostId: HOST_ID });
+    const outcome = await submit({ name: "", email: "nope", hostSlug: HOST_ID });
     assert.ok("state" in outcome);
     assert.ok(outcome.state.fieldErrors?.name && outcome.state.fieldErrors?.email);
   });
 
   it("keeps an unknown host on the form with a message", async () => {
-    const outcome = await submit({ name: "Zzredirect Bo", email: "bo@redirect-test.invalid", hostId: "no-such-host" });
+    const outcome = await submit({ name: "Zzredirect Bo", email: "bo@redirect-test.invalid", hostSlug: "no-such-host" });
     assert.ok("state" in outcome);
     assert.ok(outcome.state.message);
   });
@@ -97,7 +99,7 @@ describe("the pages after a request", () => {
 
   it("keep the guest's details out of the address: the action only uses the host and the page", () => {
     const action = read("lib/actions/invitation.ts");
-    assert.match(action, /redirect\(`\/invite\/\$\{hostId\}\/\$\{page\}`/);
+    assert.match(action, /redirect\(`\/invite\/\$\{hostSlug\}\/\$\{page\}`/);
     assert.doesNotMatch(action, /redirect\([^)]*(email|name)/);
   });
 });

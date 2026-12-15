@@ -15,13 +15,17 @@ import {
 } from "@/lib/data/guests";
 import { approveInvitation, moveInvitationTable, resendAccessCard } from "@/lib/invitations";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 import type { Guest } from "@/types/guest";
 
-// Seating rules against a real database. They create their own hosts and
-// tables (ids starting "test-", table numbers 9001+) and delete them again,
-// so they only run against a local DATABASE_URL.
+// Seating rules against a real database. They work in an event of their own
+// (tests/test-event.ts), with their own hosts (ids starting "test-") and
+// tables, and delete it all again, so they only run against a local DATABASE_URL.
 const url = process.env.DATABASE_URL ?? "";
 const isLocal = /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+
+const EVENT_SLUG = "test-invitations";
+let EVENT = "";
 
 // test-a: capacity 6 over tables of 3, so the host fills up before its tables do.
 // test-b: capacity 5 but only 4 seats, so the tables fill up before the host does.
@@ -49,7 +53,7 @@ function counting() {
 let counter = 0;
 const pending = (host = "test-a") => {
   counter += 1;
-  return createGuest({
+  return createGuest(EVENT, {
     name: `Zztest Guest ${counter}`,
     email: `guest${counter}@invitations-test.invalid`,
     invitedBy: host,
@@ -57,12 +61,12 @@ const pending = (host = "test-a") => {
 };
 /** A guest who has been approved (card sent), for tests that start from an approved guest. */
 async function approved(host = "test-a") {
-  const { guest } = await approveInvitation((await pending(host)).id, ok);
+  const { guest } = await approveInvitation(EVENT, (await pending(host)).id, ok);
   return guest;
 }
-const fresh = async (id: string) => (await getGuest(id))!;
+const fresh = async (id: string) => (await getGuest(EVENT, id))!;
 const tableOf = async (hostId: string, table: number) =>
-  (await getHostOccupancy(hostId)).tables.find((t) => t.number === table)!;
+  (await getHostOccupancy(EVENT, hostId)).tables.find((t) => t.number === table)!;
 
 async function rejectsWith(code: GuestErrorCode, promise: Promise<unknown>, message?: RegExp) {
   await assert.rejects(promise, (error) => {
@@ -78,13 +82,13 @@ const removeGuests = () => prisma.guest.deleteMany({ where: { invitedBy: { in: O
 
 describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a local database" }, () => {
   before(async () => {
-    await removeGuests();
-    await prisma.table.deleteMany({ where: { hostId: { in: OWN_HOSTS } } });
-    await prisma.host.deleteMany({ where: { id: { in: OWN_HOSTS } } });
+    EVENT = (await createTestEvent(EVENT_SLUG)).id;
     for (const host of FIXTURE_HOSTS) {
       await prisma.host.create({
         data: {
           id: host.id,
+          eventId: EVENT,
+          slug: host.id,
           name: host.name,
           capacity: host.capacity,
           tables: { create: host.tables.map(([number, capacity]) => ({ number, capacity })) },
@@ -101,9 +105,7 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
     await removeGuests();
   });
   after(async () => {
-    await removeGuests();
-    await prisma.table.deleteMany({ where: { hostId: { in: OWN_HOSTS } } });
-    await prisma.host.deleteMany({ where: { id: { in: OWN_HOSTS } } });
+    await deleteTestEvent(EVENT_SLUG);
     await prisma.$disconnect();
   });
 
@@ -112,7 +114,7 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       const guest = await pending();
       let duringSend: Guest | undefined;
 
-      const result = await approveInvitation(guest.id, async (g) => {
+      const result = await approveInvitation(EVENT, guest.id, async (g) => {
         duringSend = await fresh(g.id);
         return { id: "test-email-id" };
       });
@@ -133,7 +135,7 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
     it("marks the card FAILED, rather than pretending, when email isn't configured", async () => {
       // The default sender with no RESEND_API_KEY (tests blank it): nothing is sent.
       const guest = await pending();
-      const result = await approveInvitation(guest.id);
+      const result = await approveInvitation(EVENT, guest.id);
       assert.equal(result.delivery.status, "FAILED");
       assert.match(result.delivery.status === "FAILED" ? result.delivery.reason : "", /RESEND_API_KEY is not set/);
       const stored = await fresh(guest.id);
@@ -147,16 +149,16 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
         calls.push(args.slice(1));
         return { id: "test-email-id" };
       };
-      const guest = (await approveInvitation((await pending()).id, send)).guest;
-      await moveInvitationTable(guest.id, 9002, send);
-      await resendAccessCard(guest.id, send);
+      const guest = (await approveInvitation(EVENT, (await pending()).id, send)).guest;
+      await moveInvitationTable(EVENT, guest.id, 9002, send);
+      await resendAccessCard(EVENT, guest.id, send);
       assert.equal(calls.length, 3);
       assert.ok(calls.every((extra) => extra.length === 0), "no per-case options: one template for all");
     });
 
     it("keeps the approval and marks the card FAILED when the email fails", async () => {
       const guest = await pending();
-      const result = await approveInvitation(guest.id, failing);
+      const result = await approveInvitation(EVENT, guest.id, failing);
 
       assert.equal(result.delivery.status, "FAILED");
       assert.match(result.delivery.status === "FAILED" ? result.delivery.reason : "", /mail server unreachable/, "the admin is told why");
@@ -167,26 +169,26 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       assert.equal(stored.cardSentAt, null);
 
       // ...and an admin can retry from the failed state.
-      const retry = await resendAccessCard(guest.id, ok);
+      const retry = await resendAccessCard(EVENT, guest.id, ok);
       assert.equal(retry.guest.cardStatus, "SENT");
       assert.ok(retry.guest.cardSentAt);
     });
 
     it("does not count pending requests towards capacity", async () => {
       for (let i = 0; i < 10; i++) await pending();
-      const before = await getHostOccupancy("test-a");
+      const before = await getHostOccupancy(EVENT, "test-a");
       assert.deepEqual([before.approved, before.remaining], [0, 6]);
 
       for (const guest of (await prisma.guest.findMany({ where: { invitedBy: "test-a" }, take: 6 }))) {
-        await approveInvitation(guest.id, ok);
+        await approveInvitation(EVENT, guest.id, ok);
       }
-      assert.equal((await getHostOccupancy("test-a")).remaining, 0);
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).remaining, 0);
     });
 
     it("doesn't count rejected guests either", async () => {
       const guest = await pending();
-      await rejectGuest(guest.id);
-      const occupancy = await getHostOccupancy("test-a");
+      await rejectGuest(EVENT, guest.id);
+      const occupancy = await getHostOccupancy(EVENT, "test-a");
       assert.deepEqual([occupancy.approved, occupancy.remaining], [0, 6]);
     });
   });
@@ -201,14 +203,14 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
     it("picks the first table with room, even when a later table has room too", async () => {
       const guests: Guest[] = [];
       for (let i = 0; i < 5; i++) guests.push(await approved()); // 9001: 3/3, 9002: 2/3
-      await cancelGuest(guests[0].id); // 9001: 2/3, 9002: 2/3. Both have room.
+      await cancelGuest(EVENT, guests[0].id); // 9001: 2/3, 9002: 2/3. Both have room.
       const next = await approved();
       assert.equal(next.tableNumber, 9001, "the first table with room wins, not the last one used");
     });
 
     it("never goes past a table's capacity", async () => {
       for (let i = 0; i < 6; i++) await approved();
-      const occupancy = await getHostOccupancy("test-a");
+      const occupancy = await getHostOccupancy(EVENT, "test-a");
       for (const table of occupancy.tables) assert.ok(table.occupied <= table.capacity);
       assert.deepEqual(occupancy.tables.map((t) => t.occupied), [3, 3, 0]);
     });
@@ -220,36 +222,36 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       const extra = await pending();
       const { sent, send } = counting();
 
-      await rejectsWith("HOST_FULL", approveInvitation(extra.id, send), /Cancel another invitation to free a place/);
+      await rejectsWith("HOST_FULL", approveInvitation(EVENT, extra.id, send), /Cancel another invitation to free a place/);
 
       const stored = await fresh(extra.id);
       assert.equal(stored.status, "PENDING");
       assert.equal(stored.tableNumber, null);
       assert.equal(stored.approvedAt, null);
       assert.equal(sent.length, 0, "no email for an approval that was refused");
-      assert.equal((await getHostOccupancy("test-a")).approved, 6);
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).approved, 6);
     });
 
     it("lets the same guest through once a place is freed", async () => {
       const seated: Guest[] = [];
       for (let i = 0; i < 6; i++) seated.push(await approved());
       const waiting = await pending();
-      await rejectsWith("HOST_FULL", approveInvitation(waiting.id, ok));
+      await rejectsWith("HOST_FULL", approveInvitation(EVENT, waiting.id, ok));
 
-      await cancelGuest(seated[1].id);
-      const result = await approveInvitation(waiting.id, ok);
+      await cancelGuest(EVENT, seated[1].id);
+      const result = await approveInvitation(EVENT, waiting.id, ok);
       assert.equal(result.guest.status, "APPROVED");
       assert.equal(result.guest.tableNumber, 9001, "takes the table the cancelled guest left");
     });
 
     it("holds the limit when many approvals arrive at once", async () => {
       const guests = await Promise.all(Array.from({ length: 15 }, () => pending()));
-      const results = await Promise.allSettled(guests.map((g) => approveInvitation(g.id, ok)));
+      const results = await Promise.allSettled(guests.map((g) => approveInvitation(EVENT, g.id, ok)));
 
       const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
       assert.equal(results.length - failures.length, 6);
       assert.ok(failures.every((f) => isGuestError(f.reason, "HOST_FULL")));
-      const occupancy = await getHostOccupancy("test-a");
+      const occupancy = await getHostOccupancy(EVENT, "test-a");
       assert.deepEqual(occupancy.tables.map((t) => t.occupied), [3, 3, 0]);
     });
   });
@@ -258,10 +260,10 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
     it("refuses an approval when every table is full, even though the host has room", async () => {
       for (let i = 0; i < 4; i++) await approved("test-b");
       const extra = await pending("test-b");
-      assert.equal((await getHostOccupancy("test-b")).remaining, 1, "the host itself still has a place");
+      assert.equal((await getHostOccupancy(EVENT, "test-b")).remaining, 1, "the host itself still has a place");
       const { sent, send } = counting();
 
-      await rejectsWith("TABLE_FULL", approveInvitation(extra.id, send), /Cancel another invitation to free a seat/);
+      await rejectsWith("TABLE_FULL", approveInvitation(EVENT, extra.id, send), /Cancel another invitation to free a seat/);
 
       assert.equal((await fresh(extra.id)).status, "PENDING");
       assert.equal(sent.length, 0);
@@ -269,12 +271,12 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
 
     it("never overfills tables under concurrent approvals", async () => {
       const guests = await Promise.all(Array.from({ length: 8 }, () => pending("test-b")));
-      const results = await Promise.allSettled(guests.map((g) => approveInvitation(g.id, ok)));
+      const results = await Promise.allSettled(guests.map((g) => approveInvitation(EVENT, g.id, ok)));
 
       const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
       assert.equal(results.length - failures.length, 4);
       assert.ok(failures.every((f) => isGuestError(f.reason, "TABLE_FULL")));
-      assert.deepEqual((await getHostOccupancy("test-b")).tables.map((t) => t.occupied), [2, 2]);
+      assert.deepEqual((await getHostOccupancy(EVENT, "test-b")).tables.map((t) => t.occupied), [2, 2]);
     });
   });
 
@@ -284,66 +286,66 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       const { sent, send } = counting();
 
       const results = await Promise.allSettled(
-        Array.from({ length: 5 }, () => approveInvitation(guest.id, send)),
+        Array.from({ length: 5 }, () => approveInvitation(EVENT, guest.id, send)),
       );
 
       const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
       assert.equal(results.length - failures.length, 1);
       assert.ok(failures.every((f) => isGuestError(f.reason, "INVALID_STATUS")));
       assert.equal(sent.length, 1, "the card is emailed once");
-      assert.equal((await getHostOccupancy("test-a")).approved, 1, "and only one seat is used");
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).approved, 1, "and only one seat is used");
     });
 
     it("refuses to approve an already approved guest, changing nothing", async () => {
       const guest = await approved();
       const { sent, send } = counting();
 
-      await rejectsWith("INVALID_STATUS", approveInvitation(guest.id, send), /already approved/);
+      await rejectsWith("INVALID_STATUS", approveInvitation(EVENT, guest.id, send), /already approved/);
 
       const after = await fresh(guest.id);
       assert.equal(after.tableNumber, guest.tableNumber);
       assert.equal(after.approvedAt?.getTime(), guest.approvedAt?.getTime());
       assert.equal(after.cardSentAt?.getTime(), guest.cardSentAt?.getTime());
       assert.equal(sent.length, 0);
-      assert.equal((await getHostOccupancy("test-a")).approved, 1);
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).approved, 1);
     });
   });
 
   describe("rejected guests", () => {
     it("can still be approved: seated, card sent, capacity used", async () => {
       const guest = await pending();
-      await rejectGuest(guest.id);
-      assert.equal((await getHostOccupancy("test-a")).approved, 0, "rejected guests use no capacity");
+      await rejectGuest(EVENT, guest.id);
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).approved, 0, "rejected guests use no capacity");
 
-      const result = await approveInvitation(guest.id, ok);
+      const result = await approveInvitation(EVENT, guest.id, ok);
 
       assert.equal(result.guest.status, "APPROVED");
       assert.equal(result.guest.tableNumber, 9001);
       assert.ok(result.guest.approvedAt);
       assert.equal(result.guest.cardStatus, "SENT");
-      assert.equal((await getHostOccupancy("test-a")).approved, 1);
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).approved, 1);
     });
 
     it("is blocked with a clear message when the host is full, then approved once a place is freed", async () => {
       const seated: Guest[] = [];
       for (let i = 0; i < 6; i++) seated.push(await approved());
       const guest = await pending();
-      await rejectGuest(guest.id);
+      await rejectGuest(EVENT, guest.id);
       const { sent, send } = counting();
 
-      await rejectsWith("HOST_FULL", approveInvitation(guest.id, send), /Cancel another invitation to free a place, then approve again/);
+      await rejectsWith("HOST_FULL", approveInvitation(EVENT, guest.id, send), /Cancel another invitation to free a place, then approve again/);
       assert.equal((await fresh(guest.id)).status, "REJECTED", "still rejected, nothing changed");
       assert.equal(sent.length, 0);
 
-      await cancelGuest(seated[0].id); // what the message asks for
-      const result = await approveInvitation(guest.id, send);
+      await cancelGuest(EVENT, seated[0].id); // what the message asks for
+      const result = await approveInvitation(EVENT, guest.id, send);
       assert.equal(result.guest.status, "APPROVED");
       assert.equal(sent.length, 1);
     });
 
     it("only pending requests can be rejected", async () => {
       const guest = await approved();
-      await rejectsWith("INVALID_STATUS", rejectGuest(guest.id));
+      await rejectsWith("INVALID_STATUS", rejectGuest(EVENT, guest.id));
       assert.equal((await fresh(guest.id)).status, "APPROVED");
     });
   });
@@ -353,10 +355,10 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       const guest = await approved();
       const before = await fresh(guest.id);
       assert.equal(before.cardStatus, "SENT");
-      const taken = await getHostOccupancy("test-a");
+      const taken = await getHostOccupancy(EVENT, "test-a");
       assert.deepEqual([taken.approved, taken.tables[0].remaining], [1, 2]);
 
-      const cancelled = await cancelGuest(guest.id);
+      const cancelled = await cancelGuest(EVENT, guest.id);
 
       assert.equal(cancelled.status, "CANCELLED");
       assert.ok(cancelled.cancelledAt instanceof Date);
@@ -370,79 +372,79 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       assert.equal(cancelled.approvedAt?.getTime(), before.approvedAt?.getTime());
       assert.equal(cancelled.cardStatus, "SENT");
       assert.equal(cancelled.cardSentAt?.getTime(), before.cardSentAt?.getTime());
-      assert.ok(await getGuest(guest.id), "the guest is still in the database");
+      assert.ok(await getGuest(EVENT, guest.id), "the guest is still in the database");
 
-      const freed = await getHostOccupancy("test-a");
+      const freed = await getHostOccupancy(EVENT, "test-a");
       assert.deepEqual([freed.approved, freed.remaining, freed.tables[0].occupied], [0, 6, 0]);
     });
 
     it("makes the capacity available to the next approval", async () => {
       const seated: Guest[] = [];
       for (let i = 0; i < 6; i++) seated.push(await approved());
-      await cancelGuest(seated[0].id);
+      await cancelGuest(EVENT, seated[0].id);
 
       const next = await approved();
       assert.equal(next.status, "APPROVED");
-      assert.equal((await getHostOccupancy("test-a")).remaining, 0);
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).remaining, 0);
     });
 
     it("can be approved again: a fresh seat and card, and the cancellation is cleared", async () => {
       const guest = await approved();
-      const cancelled = await cancelGuest(guest.id);
+      const cancelled = await cancelGuest(EVENT, guest.id);
       assert.ok(cancelled.cancelledAt);
-      assert.equal((await getHostOccupancy("test-a")).approved, 0, "cancelled guests use no capacity");
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).approved, 0, "cancelled guests use no capacity");
 
-      const result = await approveInvitation(guest.id, ok);
+      const result = await approveInvitation(EVENT, guest.id, ok);
 
       assert.equal(result.guest.status, "APPROVED");
       assert.equal(result.guest.tableNumber, 9001);
       assert.equal(result.guest.cancelledAt, null);
       assert.ok(result.guest.approvedAt!.getTime() >= cancelled.approvedAt!.getTime());
       assert.equal(result.guest.cardStatus, "SENT");
-      assert.equal((await getHostOccupancy("test-a")).approved, 1);
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).approved, 1);
     });
 
     it("is blocked when the host is full again, and approved after a seat is freed", async () => {
       const guests: Guest[] = [];
       for (let i = 0; i < 6; i++) guests.push(await approved());
-      await cancelGuest(guests[0].id);
+      await cancelGuest(EVENT, guests[0].id);
       await approved(); // someone else takes the freed place
       const { sent, send } = counting();
 
-      await rejectsWith("HOST_FULL", approveInvitation(guests[0].id, send), /Cancel another invitation to free a place/);
+      await rejectsWith("HOST_FULL", approveInvitation(EVENT, guests[0].id, send), /Cancel another invitation to free a place/);
       assert.equal((await fresh(guests[0].id)).status, "CANCELLED");
 
-      await cancelGuest(guests[1].id);
-      const result = await approveInvitation(guests[0].id, send);
+      await cancelGuest(EVENT, guests[1].id);
+      const result = await approveInvitation(EVENT, guests[0].id, send);
       assert.equal(result.guest.status, "APPROVED");
       assert.equal(sent.length, 1);
     });
 
     it("can't be cancelled twice, moved or sent a card while cancelled", async () => {
       const guest = await approved();
-      await cancelGuest(guest.id);
+      await cancelGuest(EVENT, guest.id);
       const { sent, send } = counting();
 
-      await rejectsWith("INVALID_STATUS", cancelGuest(guest.id));
-      await rejectsWith("INVALID_STATUS", moveInvitationTable(guest.id, 9002, send));
-      await rejectsWith("INVALID_STATUS", resendAccessCard(guest.id, send));
+      await rejectsWith("INVALID_STATUS", cancelGuest(EVENT, guest.id));
+      await rejectsWith("INVALID_STATUS", moveInvitationTable(EVENT, guest.id, 9002, send));
+      await rejectsWith("INVALID_STATUS", resendAccessCard(EVENT, guest.id, send));
 
       assert.equal(sent.length, 0);
       assert.equal((await fresh(guest.id)).status, "CANCELLED");
-      assert.equal((await getHostOccupancy("test-a")).approved, 0);
+      assert.equal((await getHostOccupancy(EVENT, "test-a")).approved, 0);
     });
 
     it("only approved invitations can be cancelled", async () => {
       const guest = await pending();
-      await rejectsWith("INVALID_STATUS", cancelGuest(guest.id), /pending/);
+      await rejectsWith("INVALID_STATUS", cancelGuest(EVENT, guest.id), /pending/);
       assert.equal((await fresh(guest.id)).status, "PENDING");
     });
 
     it("doesn't clash with a table move happening at the same moment", async () => {
       const guest = await approved();
       const settled = await Promise.allSettled([
-        cancelGuest(guest.id),
-        moveInvitationTable(guest.id, 9002, ok),
+        cancelGuest(EVENT, guest.id),
+        moveInvitationTable(EVENT, guest.id, 9002, ok),
       ]);
       const stored = await fresh(guest.id);
       // Whichever came first wins; the guest never ends up cancelled *and* moved.
@@ -463,7 +465,7 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       const { sent, send } = counting();
       const sentAt = (await fresh(guest.id)).cardSentAt!;
 
-      const result = await moveInvitationTable(guest.id, 9002, send);
+      const result = await moveInvitationTable(EVENT, guest.id, 9002, send);
 
       assert.equal(result.guest.tableNumber, 9002);
       assert.equal(result.delivery?.status, "SENT");
@@ -480,7 +482,7 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
     it("marks the old card as outdated while the new one is on its way", async () => {
       const guest = await approved();
       let duringSend: Guest | undefined;
-      await moveInvitationTable(guest.id, 9002, async (g) => {
+      await moveInvitationTable(EVENT, guest.id, 9002, async (g) => {
         duringSend = await fresh(g.id);
         return { id: "test-email-id" };
       });
@@ -489,7 +491,7 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
 
     it("keeps the move but marks the card FAILED if the new email fails", async () => {
       const guest = await approved();
-      const result = await moveInvitationTable(guest.id, 9002, failing);
+      const result = await moveInvitationTable(EVENT, guest.id, 9002, failing);
       assert.equal(result.delivery?.status, "FAILED");
       const stored = await fresh(guest.id);
       assert.equal(stored.tableNumber, 9002);
@@ -504,7 +506,7 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
 
       await rejectsWith(
         "TABLE_FULL",
-        moveInvitationTable(mover.id, 9001, send),
+        moveInvitationTable(EVENT, mover.id, 9001, send),
         /Table 9001 is full\. Choose a table with a free seat, or move another guest off it first/,
       );
 
@@ -518,12 +520,12 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
     it("lets only one of two guests take the last seat on a table", async () => {
       const guests: Guest[] = [];
       for (let i = 0; i < 6; i++) guests.push(await approved()); // 9001 ×3, 9002 ×3
-      await cancelGuest(guests[3].id); // 9002 has one free seat
+      await cancelGuest(EVENT, guests[3].id); // 9002 has one free seat
       const [a, b] = [guests[0], guests[1]];
 
       const results = await Promise.allSettled([
-        moveInvitationTable(a.id, 9002, ok),
-        moveInvitationTable(b.id, 9002, ok),
+        moveInvitationTable(EVENT, a.id, 9002, ok),
+        moveInvitationTable(EVENT, b.id, 9002, ok),
       ]);
 
       assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
@@ -533,15 +535,15 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
 
     it("rejects tables that aren't the host's, and tables that don't exist", async () => {
       const guest = await approved();
-      await rejectsWith("UNKNOWN_TABLE", moveInvitationTable(guest.id, 9011, ok)); // test-b's table
-      await rejectsWith("UNKNOWN_TABLE", moveInvitationTable(guest.id, 424242, ok));
+      await rejectsWith("UNKNOWN_TABLE", moveInvitationTable(EVENT, guest.id, 9011, ok)); // test-b's table
+      await rejectsWith("UNKNOWN_TABLE", moveInvitationTable(EVENT, guest.id, 424242, ok));
       assert.equal((await fresh(guest.id)).tableNumber, 9001);
     });
 
     it("does nothing, and sends nothing, when the guest is already at that table", async () => {
       const guest = await approved();
       const { sent, send } = counting();
-      const result = await moveInvitationTable(guest.id, 9001, send);
+      const result = await moveInvitationTable(EVENT, guest.id, 9001, send);
       assert.equal(result.delivery, null);
       assert.equal(sent.length, 0);
       assert.equal((await fresh(guest.id)).cardSentAt?.getTime(), guest.cardSentAt?.getTime());
@@ -549,9 +551,9 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
 
     it("is only for approved guests", async () => {
       const guest = await pending();
-      await rejectsWith("INVALID_STATUS", moveInvitationTable(guest.id, 9002, ok));
-      await rejectsWith("INVALID_STATUS", updateGuestTable(guest.id, 9002));
-      await rejectsWith("GUEST_NOT_FOUND", moveInvitationTable("00000000-0000-4000-8000-000000000000", 9002, ok));
+      await rejectsWith("INVALID_STATUS", moveInvitationTable(EVENT, guest.id, 9002, ok));
+      await rejectsWith("INVALID_STATUS", updateGuestTable(EVENT, guest.id, 9002));
+      await rejectsWith("GUEST_NOT_FOUND", moveInvitationTable(EVENT, "00000000-0000-4000-8000-000000000000", 9002, ok));
     });
   });
 
@@ -560,14 +562,14 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       const { sent, send } = counting();
       const waiting = await pending();
       const rejected = await pending();
-      await rejectGuest(rejected.id);
+      await rejectGuest(EVENT, rejected.id);
       const cancelled = await approved();
-      await cancelGuest(cancelled.id);
+      await cancelGuest(EVENT, cancelled.id);
 
       for (const guest of [waiting, rejected, cancelled]) {
-        await rejectsWith("INVALID_STATUS", resendAccessCard(guest.id, send));
+        await rejectsWith("INVALID_STATUS", resendAccessCard(EVENT, guest.id, send));
       }
-      await rejectsWith("GUEST_NOT_FOUND", resendAccessCard("00000000-0000-4000-8000-000000000000", send));
+      await rejectsWith("GUEST_NOT_FOUND", resendAccessCard(EVENT, "00000000-0000-4000-8000-000000000000", send));
       assert.equal(sent.length, 0);
     });
 
@@ -575,7 +577,7 @@ describe("invitation approval rules", { skip: !isLocal && "DATABASE_URL is not a
       const guest = await approved();
       const sentAt = (await fresh(guest.id)).cardSentAt!;
 
-      const result = await resendAccessCard(guest.id, failing);
+      const result = await resendAccessCard(EVENT, guest.id, failing);
 
       assert.equal(result.delivery.status, "FAILED");
       const stored = await fresh(guest.id);
