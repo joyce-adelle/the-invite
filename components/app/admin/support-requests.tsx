@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/admin-session";
 import { getSupportCounts, getSupportRequests } from "@/lib/data/support";
+import { getCurrentEvent } from "@/lib/data/events";
 import { parseSupportView, viewToSupportStatus } from "@/lib/support-filters";
 import { cn } from "@/lib/utils";
 
@@ -19,9 +20,10 @@ export async function SupportRequests({
 
   const view = parseSupportView(await searchParams);
   const status = viewToSupportStatus(view);
+  const { id: eventId } = await getCurrentEvent();
   const [counts, requests] = await Promise.all([
-    getSupportCounts(),
-    getSupportRequests({ status }),
+    getSupportCounts(eventId),
+    getSupportRequests(eventId, { status }),
   ]);
 
   return (

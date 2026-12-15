@@ -15,6 +15,7 @@ import { requireAdmin } from "@/lib/admin-session";
 import { isSuperAdmin } from "@/lib/roles";
 import { parseFilters } from "@/lib/admin-filters";
 import { getDashboardCounts } from "@/lib/data/guests";
+import { getCurrentEvent } from "@/lib/data/events";
 
 export async function Dashboard({
   searchParams,
@@ -23,7 +24,7 @@ export async function Dashboard({
 }) {
   const { user } = await requireAdmin();
 
-  const counts = await getDashboardCounts();
+  const counts = await getDashboardCounts((await getCurrentEvent()).id);
   const filters = parseFilters(
     await searchParams,
     counts.hosts.map((host) => host.hostId),

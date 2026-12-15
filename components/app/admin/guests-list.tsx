@@ -16,6 +16,7 @@ import {
   type DashboardFilters,
 } from "@/lib/admin-filters";
 import { getAdminGuests } from "@/lib/data/guests";
+import { getCurrentEvent } from "@/lib/data/events";
 import type { TableOccupancy } from "@/types/hosts";
 
 export async function GuestsList({
@@ -30,6 +31,7 @@ export async function GuestsList({
   hosts: { id: string; name: string }[];
 }) {
   const { guests, ...pageInfo } = await getAdminGuests(
+    (await getCurrentEvent()).id,
     {
       status: viewToStatus(filters.status),
       invitedBy: filters.host === "all" ? undefined : filters.host,
