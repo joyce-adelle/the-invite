@@ -3,7 +3,8 @@ import "server-only";
 import { AccessCardType, GuestStatus, Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 
-// Checking in guests with printed (physical) cards. They have no names or QR
+// Checking in guests with printed (physical) cards, within one event (`eventId`
+// first: another event's tables and entries are "not found"). They have no names or QR
 // codes in the app, so door staff count them per table: they read the host
 // ("Guest Type") and table number off the card, the app confirms the table is
 // that host's and uses physical cards, and they record how many arrived.
@@ -64,22 +65,25 @@ async function lockSeating(tx: Tx, hostId: string | null) {
 }
 
 /** The table, checked against the host on the card. */
-async function check(tx: Tx, hostId: string, tableNumber: number): Promise<LookupResult> {
+async function check(tx: Tx, eventId: string, hostId: string, tableNumber: number): Promise<LookupResult> {
   const [table, host] = await Promise.all([
-    tx.table.findUnique({ where: { number: tableNumber }, include: { host: { select: { id: true, name: true } } } }),
-    tx.host.findUnique({ where: { id: hostId }, select: { name: true } }),
+    tx.table.findUnique({
+      where: { eventId_number: { eventId, number: tableNumber } },
+      include: { host: { select: { id: true, name: true } } },
+    }),
+    tx.host.findUnique({ where: { eventId_id: { eventId, id: hostId } }, select: { name: true } }),
   ]);
   if (!table || !host) return { outcome: "not-found", tableNumber };
   if (table.hostId !== hostId) {
     return { outcome: "wrong-host", tableNumber, hostName: host.name, actualHostName: table.host?.name ?? null };
   }
   if (table.cardType !== AccessCardType.PHYSICAL) return { outcome: "digital", tableNumber, hostName: host.name };
-  return { outcome: "ok", table: await view(tx, tableNumber) };
+  return { outcome: "ok", table: await view(tx, eventId, tableNumber) };
 }
 
-async function view(client: Tx | typeof prisma, tableNumber: number): Promise<PhysicalTableView> {
+async function view(client: Tx | typeof prisma, eventId: string, tableNumber: number): Promise<PhysicalTableView> {
   const table = await client.table.findUniqueOrThrow({
-    where: { number: tableNumber },
+    where: { eventId_number: { eventId, number: tableNumber } },
     include: {
       host: { select: { id: true, name: true } },
       physicalArrivals: {
@@ -90,7 +94,7 @@ async function view(client: Tx | typeof prisma, tableNumber: number): Promise<Ph
     },
   });
   const { _sum } = await client.physicalArrival.aggregate({
-    where: { tableNumber, undoneAt: null },
+    where: { eventId, tableNumber, undoneAt: null },
     _sum: { count: true },
   });
   return {
@@ -111,8 +115,8 @@ async function view(client: Tx | typeof prisma, tableNumber: number): Promise<Ph
 }
 
 /** Looks a card's table up: is it this host's, and physical? */
-export async function lookupPhysicalTable(hostId: string, tableNumber: number): Promise<LookupResult> {
-  return prisma.$transaction((tx) => check(tx, hostId, tableNumber));
+export async function lookupPhysicalTable(eventId: string, hostId: string, tableNumber: number): Promise<LookupResult> {
+  return prisma.$transaction((tx) => check(tx, eventId, hostId, tableNumber));
 }
 
 /**
@@ -121,6 +125,7 @@ export async function lookupPhysicalTable(hostId: string, tableNumber: number): 
  * past its seats. `userId` must come from the verified session.
  */
 export async function recordPhysicalArrivals(
+  eventId: string,
   hostId: string,
   tableNumber: number,
   count: number,
@@ -128,41 +133,47 @@ export async function recordPhysicalArrivals(
 ): Promise<RecordResult> {
   if (!Number.isInteger(count) || count < 1) throw new Error("Record at least one arrival.");
   return prisma.$transaction(async (tx) => {
-    const found = await tx.table.findUnique({ where: { number: tableNumber }, select: { hostId: true } });
+    const found = await tx.table.findUnique({
+      where: { eventId_number: { eventId, number: tableNumber } },
+      select: { hostId: true },
+    });
     await lockSeating(tx, found?.hostId ?? null);
 
-    const checked = await check(tx, hostId, tableNumber);
+    const checked = await check(tx, eventId, hostId, tableNumber);
     if (checked.outcome !== "ok") return checked;
     const remaining = checked.table.capacity - checked.table.arrived;
     if (count > remaining) return { outcome: "too-many", table: checked.table, remaining };
 
-    await tx.physicalArrival.create({ data: { tableNumber, count, recordedBy: userId } });
-    return { outcome: "recorded", table: await view(tx, tableNumber), added: count };
+    await tx.physicalArrival.create({ data: { eventId, tableNumber, count, recordedBy: userId } });
+    return { outcome: "recorded", table: await view(tx, eventId, tableNumber), added: count };
   });
 }
 
 /** Undoes one entry (a mistake), keeping it as history. */
-export async function undoPhysicalArrival(id: string, userId: string): Promise<UndoResult> {
+export async function undoPhysicalArrival(eventId: string, id: string, userId: string): Promise<UndoResult> {
   return prisma.$transaction(async (tx) => {
     const entry = await tx.physicalArrival.findUnique({
-      where: { id },
+      where: { id, eventId },
       select: { tableNumber: true, table: { select: { hostId: true } } },
     });
     if (!entry) return { outcome: "not-found" };
     await lockSeating(tx, entry.table.hostId);
 
     const { count } = await tx.physicalArrival.updateMany({
-      where: { id, undoneAt: null },
+      where: { id, eventId, undoneAt: null },
       data: { undoneAt: new Date(), undoneBy: userId },
     });
-    const table = await view(tx, entry.tableNumber);
+    const table = await view(tx, eventId, entry.tableNumber);
     return count === 1 ? { outcome: "undone", table } : { outcome: "already-undone", table };
   });
 }
 
 /** Arrivals counted at a table that haven't been undone. Used to protect it from changes. */
-export async function physicalArrivalsAt(tx: Tx, tableNumber: number): Promise<number> {
-  const { _sum } = await tx.physicalArrival.aggregate({ where: { tableNumber, undoneAt: null }, _sum: { count: true } });
+export async function physicalArrivalsAt(tx: Tx, eventId: string, tableNumber: number): Promise<number> {
+  const { _sum } = await tx.physicalArrival.aggregate({
+    where: { eventId, tableNumber, undoneAt: null },
+    _sum: { count: true },
+  });
   return _sum.count ?? 0;
 }
 
@@ -202,19 +213,22 @@ const ZERO: Progress = { expected: 0, arrived: 0 };
  * counted). Counts only, unless `withRecent`, which adds names and is for
  * admins alone.
  */
-export async function getCheckInProgress({ withRecent }: { withRecent: boolean }): Promise<CheckInProgress> {
+export async function getCheckInProgress(
+  eventId: string,
+  { withRecent }: { withRecent: boolean },
+): Promise<CheckInProgress> {
   const [hosts, approved, physical] = await Promise.all([
     prisma.host.findMany({
-      where: { tables: { some: {} } },
+      where: { eventId, tables: { some: {} } },
       orderBy: { name: "asc" },
       include: { tables: { orderBy: { number: "asc" }, select: { number: true, cardType: true, capacity: true } } },
     }),
     prisma.guest.groupBy({
       by: ["tableNumber"],
-      where: { status: GuestStatus.APPROVED, tableNumber: { not: null } },
+      where: { eventId, status: GuestStatus.APPROVED, tableNumber: { not: null } },
       _count: { _all: true, checkedInAt: true },
     }),
-    prisma.physicalArrival.groupBy({ by: ["tableNumber"], where: { undoneAt: null }, _sum: { count: true } }),
+    prisma.physicalArrival.groupBy({ by: ["tableNumber"], where: { eventId, undoneAt: null }, _sum: { count: true } }),
   ]);
   const approvedAt = new Map(approved.map((row) => [row.tableNumber!, { expected: row._count._all, arrived: row._count.checkedInAt }]));
   const physicalAt = new Map(physical.map((row) => [row.tableNumber, row._sum.count ?? 0]));
@@ -236,19 +250,20 @@ export async function getCheckInProgress({ withRecent }: { withRecent: boolean }
     digital: hostRows.map((h) => h.digital).reduce(add, ZERO),
     physical: hostRows.map((h) => h.physical).reduce(add, ZERO),
     hosts: hostRows,
-    recent: withRecent ? await recentArrivals() : null,
+    recent: withRecent ? await recentArrivals(eventId) : null,
   };
 }
 
-async function recentArrivals(limit = 15): Promise<RecentArrival[]> {
+async function recentArrivals(eventId: string, limit = 15): Promise<RecentArrival[]> {
   const [qr, physical] = await Promise.all([
     prisma.guest.findMany({
-      where: { checkedInAt: { not: null } },
+      where: { eventId, checkedInAt: { not: null } },
       orderBy: { checkedInAt: "desc" },
       take: limit,
       select: { name: true, tableNumber: true, checkedInAt: true, host: { select: { name: true } }, checkedInByAdmin: userSelect },
     }),
     prisma.physicalArrival.findMany({
+      where: { eventId },
       orderBy: { recordedAt: "desc" },
       take: limit,
       include: { table: { select: { host: { select: { name: true } } } }, recorder: userSelect },
@@ -282,9 +297,9 @@ async function recentArrivals(limit = 15): Promise<RecentArrival[]> {
 }
 
 /** Every host, hidden or not, for staff choosing the one on a printed card. */
-export function listHostsForCards(): Promise<{ id: string; name: string }[]> {
+export function listHostsForCards(eventId: string): Promise<{ id: string; name: string }[]> {
   return prisma.host.findMany({
-    where: { tables: { some: { cardType: AccessCardType.PHYSICAL } } },
+    where: { eventId, tables: { some: { cardType: AccessCardType.PHYSICAL } } },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   });

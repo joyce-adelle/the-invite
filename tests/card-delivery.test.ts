@@ -9,6 +9,7 @@ import { cancelGuest, createGuest, getGuest, rejectGuest, updateGuestTable } fro
 import type { Guest } from "@/types/guest";
 import assert from "node:assert/strict";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 import { readCard } from "./pdf-helpers";
 import { createGuestAccessCard, sendAccessCard } from "@/lib/access-card";
 
@@ -22,19 +23,22 @@ import { createGuestAccessCard, sendAccessCard } from "@/lib/access-card";
 const url = process.env.DATABASE_URL ?? "";
 const isLocal = /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
 
+const EVENT_SLUG = "test-card-delivery";
+let EVENT = "";
+
 const HOST_ID = "test-delivery";
 const HOST_NAME = "Delivery Family";
 
 let counter = 0;
 const newGuest = () => {
   counter += 1;
-  return createGuest({
+  return createGuest(EVENT, {
     name: `Zzdelivery Guest ${counter}`,
     email: `delivery${counter}@delivery-test.invalid`,
     invitedBy: HOST_ID,
   });
 };
-const fresh = async (id: string) => (await getGuest(id))!;
+const fresh = async (id: string) => (await getGuest(EVENT, id))!;
 
 type Mailer = ReturnType<typeof fakeEmailClient>;
 
@@ -49,17 +53,15 @@ async function attachedCard(mailer: Mailer, call = mailer.calls.length - 1) {
 }
 
 describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a local database" }, () => {
-  const removeFixtures = async () => {
-    await prisma.guest.deleteMany({ where: { invitedBy: HOST_ID } });
-    await prisma.table.deleteMany({ where: { hostId: HOST_ID } });
-    await prisma.host.deleteMany({ where: { id: HOST_ID } });
-  };
+  const removeFixtures = () => deleteTestEvent(EVENT_SLUG);
 
   before(async () => {
-    await removeFixtures();
+    EVENT = (await createTestEvent(EVENT_SLUG)).id;
     await prisma.host.create({
       data: {
         id: HOST_ID,
+        eventId: EVENT,
+        slug: HOST_ID,
         name: HOST_NAME,
         capacity: 6,
         tables: { create: [9201, 9202, 9203].map((number) => ({ number, capacity: 2 })) },
@@ -86,7 +88,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
       const mailer = fakeEmailClient(accepted("mail-1"));
       const before = Date.now();
 
-      const result = await approveInvitation(guest.id, via(mailer));
+      const result = await approveInvitation(EVENT, guest.id, via(mailer));
 
       assert.deepEqual(result.delivery, { status: "SENT" });
       const stored = await fresh(guest.id);
@@ -101,7 +103,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     it("attaches a two-page card for the table they were seated at, and says so in the email", async () => {
       const guest = await newGuest();
       const mailer = fakeEmailClient();
-      await approveInvitation(guest.id, via(mailer));
+      await approveInvitation(EVENT, guest.id, via(mailer));
 
       assert.deepEqual(await attachedCard(mailer), { pages: 2, table: "TABLE 9201" });
       const { text, html } = mailer.calls[0].payload;
@@ -119,7 +121,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
         during = await fresh(g.id);
         return { id: "x" };
       };
-      await approveInvitation(guest.id, sender);
+      await approveInvitation(EVENT, guest.id, sender);
       assert.equal(during?.status, "APPROVED");
       assert.equal(during?.cardStatus, "NOT_SENT");
       assert.equal(during?.cardSentAt, null);
@@ -131,14 +133,14 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
 
       const pending = await newGuest();
       const toReject = await newGuest();
-      await rejectGuest(toReject.id);
+      await rejectGuest(EVENT, toReject.id);
       const toCancel = await newGuest();
-      await approveInvitation(toCancel.id, async () => ({ id: "x" }));
-      await cancelGuest(toCancel.id);
+      await approveInvitation(EVENT, toCancel.id, async () => ({ id: "x" }));
+      await cancelGuest(EVENT, toCancel.id);
 
       for (const guest of [pending, await fresh(toReject.id), await fresh(toCancel.id)]) {
         await assert.rejects(send(guest), /isn't approved/);
-        await assert.rejects(resendAccessCard(guest.id, send));
+        await assert.rejects(resendAccessCard(EVENT, guest.id, send));
       }
       assert.equal(mailer.calls.length, 0);
     });
@@ -149,7 +151,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
       const guest = await newGuest();
       const mailer = fakeEmailClient(rejected(403, "invalid_from_address", "The domain is not verified"));
 
-      const result = await approveInvitation(guest.id, via(mailer));
+      const result = await approveInvitation(EVENT, guest.id, via(mailer));
 
       assert.equal(result.delivery.status, "FAILED");
       assert.match(result.delivery.status === "FAILED" ? result.delivery.reason : "", /The domain is not verified/);
@@ -167,7 +169,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
       const down = () => new Error("fetch failed");
       const mailer = fakeEmailClient(down(), down(), down());
 
-      const result = await approveInvitation(guest.id, via(mailer));
+      const result = await approveInvitation(EVENT, guest.id, via(mailer));
 
       assert.equal(mailer.calls.length, 3, "tried three times");
       assert.equal(result.delivery.status, "FAILED");
@@ -178,7 +180,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     it("fails, and says so, when email isn't configured at all", async () => {
       const guest = await newGuest();
       // The app's own sender with no API key (the tests blank it): nothing can be sent.
-      const result = await approveInvitation(guest.id);
+      const result = await approveInvitation(EVENT, guest.id);
       assert.equal(result.delivery.status, "FAILED");
       assert.match(result.delivery.status === "FAILED" ? result.delivery.reason : "", /RESEND_API_KEY is not set/);
       assert.equal((await fresh(guest.id)).status, "APPROVED");
@@ -186,11 +188,11 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
 
     it("can be put right with a resend", async () => {
       const guest = await newGuest();
-      await approveInvitation(guest.id, via(fakeEmailClient(rejected(403, "invalid_from_address", "no"))));
+      await approveInvitation(EVENT, guest.id, via(fakeEmailClient(rejected(403, "invalid_from_address", "no"))));
       assert.equal((await fresh(guest.id)).cardStatus, "FAILED");
 
       const mailer = fakeEmailClient();
-      const result = await resendAccessCard(guest.id, via(mailer));
+      const result = await resendAccessCard(EVENT, guest.id, via(mailer));
 
       assert.deepEqual(result.delivery, { status: "SENT" });
       const stored = await fresh(guest.id);
@@ -200,10 +202,10 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
 
     it("a failed resend leaves an earlier successful send time alone", async () => {
       const guest = await newGuest();
-      await approveInvitation(guest.id, via(fakeEmailClient()));
+      await approveInvitation(EVENT, guest.id, via(fakeEmailClient()));
       const sentAt = (await fresh(guest.id)).cardSentAt!;
 
-      const result = await resendAccessCard(guest.id, via(fakeEmailClient(rejected(422, "validation_error", "bad address"))));
+      const result = await resendAccessCard(EVENT, guest.id, via(fakeEmailClient(rejected(422, "validation_error", "bad address"))));
 
       assert.equal(result.delivery.status, "FAILED");
       const stored = await fresh(guest.id);
@@ -216,11 +218,11 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     it("emails the card again, even though one was already sent, with the same wording", async () => {
       const guest = await newGuest();
       const mailer = fakeEmailClient();
-      await approveInvitation(guest.id, via(mailer));
+      await approveInvitation(EVENT, guest.id, via(mailer));
       const firstSentAt = (await fresh(guest.id)).cardSentAt!;
       await new Promise((resolve) => setTimeout(resolve, 15));
 
-      const result = await resendAccessCard(guest.id, via(mailer));
+      const result = await resendAccessCard(EVENT, guest.id, via(mailer));
 
       assert.deepEqual(result.delivery, { status: "SENT" });
       assert.equal(mailer.calls.length, 2, "a second email really went out");
@@ -240,14 +242,14 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     it("generates the card again from the current table: TABLE 9203, not TABLE 9201", async () => {
       const guest = await newGuest();
       const mailer = fakeEmailClient();
-      await approveInvitation(guest.id, via(mailer));
+      await approveInvitation(EVENT, guest.id, via(mailer));
       assert.equal((await attachedCard(mailer)).table, "TABLE 9201");
 
       // The admin changes the table, and no email goes with it.
-      await updateGuestTable(guest.id, 9203);
+      await updateGuestTable(EVENT, guest.id, 9203);
       assert.equal((await fresh(guest.id)).cardStatus, "NOT_SENT", "the old card is flagged as outdated");
 
-      await resendAccessCard(guest.id, via(mailer));
+      await resendAccessCard(EVENT, guest.id, via(mailer));
 
       const resent = await attachedCard(mailer);
       assert.deepEqual(resent, { pages: 2, table: "TABLE 9203" });
@@ -259,14 +261,14 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
 
     it("also when the email that went with the table change failed", async () => {
       const guest = await newGuest();
-      await approveInvitation(guest.id, via(fakeEmailClient()));
+      await approveInvitation(EVENT, guest.id, via(fakeEmailClient()));
 
-      const move = await moveInvitationTable(guest.id, 9203, via(fakeEmailClient(rejected(403, "invalid_from_address", "no"))));
+      const move = await moveInvitationTable(EVENT, guest.id, 9203, via(fakeEmailClient(rejected(403, "invalid_from_address", "no"))));
       assert.equal(move.delivery?.status, "FAILED");
       assert.equal((await fresh(guest.id)).cardStatus, "FAILED");
 
       const mailer = fakeEmailClient();
-      await resendAccessCard(guest.id, via(mailer));
+      await resendAccessCard(EVENT, guest.id, via(mailer));
       assert.equal((await attachedCard(mailer)).table, "TABLE 9203");
       assert.equal((await fresh(guest.id)).cardStatus, "SENT");
     });
@@ -274,9 +276,9 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     it("and the email sent with the move itself already carries the new table", async () => {
       const guest = await newGuest();
       const mailer = fakeEmailClient();
-      await approveInvitation(guest.id, via(mailer));
-      await moveInvitationTable(guest.id, 9202, via(mailer));
-      await resendAccessCard(guest.id, via(mailer));
+      await approveInvitation(EVENT, guest.id, via(mailer));
+      await moveInvitationTable(EVENT, guest.id, 9202, via(mailer));
+      await resendAccessCard(EVENT, guest.id, via(mailer));
 
       assert.deepEqual(
         await Promise.all([0, 1, 2].map(async (call) => (await attachedCard(mailer, call)).table)),
@@ -286,11 +288,11 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
 
     it("follows the host's name too: the card is regenerated from everything current", async () => {
       const guest = await newGuest();
-      await approveInvitation(guest.id, via(fakeEmailClient()));
+      await approveInvitation(EVENT, guest.id, via(fakeEmailClient()));
       await prisma.host.update({ where: { id: HOST_ID }, data: { name: "Renamed Family" } });
 
       const mailer = fakeEmailClient();
-      await resendAccessCard(guest.id, via(mailer));
+      await resendAccessCard(EVENT, guest.id, via(mailer));
       await prisma.host.update({ where: { id: HOST_ID }, data: { name: HOST_NAME } });
 
       assert.match(mailer.calls[0].payload.text, /Guest Type: Renamed Family/);
@@ -300,7 +302,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
   describe("a guest an admin added", () => {
     const adminGuest = () => {
       counter += 1;
-      return createGuest({
+      return createGuest(EVENT, {
         name: `Zzdelivery Admin ${counter}`,
         email: `admin-added${counter}@delivery-test.invalid`,
         invitedBy: HOST_ID,
@@ -312,7 +314,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
       const guest = await adminGuest();
       const mailer = fakeEmailClient();
 
-      const result = await approveInvitation(guest.id, via(mailer));
+      const result = await approveInvitation(EVENT, guest.id, via(mailer));
 
       assert.deepEqual(result.delivery, { status: "NOT_EMAILED" });
       assert.equal(mailer.calls.length, 0, "nothing was sent");
@@ -327,16 +329,16 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
     it("sends nothing when they move table, but an explicit resend does send, and records it", async () => {
       const guest = await adminGuest();
       const mailer = fakeEmailClient();
-      await approveInvitation(guest.id, via(mailer));
+      await approveInvitation(EVENT, guest.id, via(mailer));
       const table = (await fresh(guest.id)).tableNumber === 9203 ? 9202 : 9203;
 
-      const moved = await moveInvitationTable(guest.id, table, via(mailer));
+      const moved = await moveInvitationTable(EVENT, guest.id, table, via(mailer));
 
       assert.deepEqual(moved.delivery, { status: "NOT_EMAILED" });
       assert.equal(mailer.calls.length, 0);
       assert.equal((await fresh(guest.id)).tableNumber, table);
 
-      const resent = await resendAccessCard(guest.id, via(mailer));
+      const resent = await resendAccessCard(EVENT, guest.id, via(mailer));
 
       assert.deepEqual(resent.delivery, { status: "SENT" });
       assert.equal(mailer.calls.length, 1);
@@ -347,7 +349,7 @@ describe("access card delivery", { skip: !isLocal && "DATABASE_URL is not a loca
 
     it("still gets a card from the same generator the download uses", async () => {
       const guest = await adminGuest();
-      await approveInvitation(guest.id, via(fakeEmailClient()));
+      await approveInvitation(EVENT, guest.id, via(fakeEmailClient()));
       const { doc } = await readCard(await createGuestAccessCard(await fresh(guest.id)));
       assert.equal(doc.getPageCount(), 2);
     });

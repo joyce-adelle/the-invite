@@ -1,8 +1,9 @@
 import { HostUnavailable } from "./host-unavailable";
 import { PageHeader } from "@/components/common/page-header";
 import { RequestForm } from "./request-form";
-import { getPublicHost } from "@/lib/data/hosts";
+import { getRequestableHost } from "@/lib/data/hosts";
 import { hostHasCapacity } from "@/lib/data/guests";
+import { getCurrentEvent } from "@/lib/data/events";
 import { notFound } from "next/navigation";
 
 export default async function InviteContent({
@@ -10,11 +11,14 @@ export default async function InviteContent({
 }: {
   params: PageProps<"/invite/[hostId]">["params"];
 }) {
-  const { hostId } = await params;
-  const host = await getPublicHost(hostId);
+  // The address segment is the host's slug (the folder is still called [hostId] until PR 3 moves it).
+  const { hostId: hostSlug } = await params;
+  const { id: eventId } = await getCurrentEvent();
+  // The id stays on the server: the form only gets the slug.
+  const host = await getRequestableHost(eventId, hostSlug);
   if (!host) notFound();
 
-  const open = await hostHasCapacity(host.id);
+  const open = await hostHasCapacity(eventId, host.id);
 
   return (
     <>
@@ -29,7 +33,7 @@ export default async function InviteContent({
         }
       />
       <div className="mt-10 rounded-2xl border border-gold/30 border-t-gold bg-card/90 p-6 shadow-md backdrop-blur-sm sm:p-8">
-        {open ? <RequestForm hostId={host.id} /> : <HostUnavailable />}
+        {open ? <RequestForm hostSlug={host.slug} /> : <HostUnavailable />}
       </div>
     </>
   );

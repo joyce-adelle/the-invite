@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { createGuestAccessCard } from "@/lib/access-card";
 import { getAdminSession } from "@/lib/admin-session";
+import { getCurrentEvent } from "@/lib/data/events";
 import { getGuest } from "@/lib/data/guests";
 import { GuestStatus } from "@/types/guest";
 
@@ -20,7 +21,7 @@ export async function GET(
   if (!(await getAdminSession())) return problem(401, "Please sign in again.");
 
   const id = idSchema.safeParse((await params).id);
-  const guest = id.success ? await getGuest(id.data) : null;
+  const guest = id.success ? await getGuest((await getCurrentEvent()).id, id.data) : null;
   if (!guest || guest.status !== GuestStatus.APPROVED) {
     return problem(404, "That guest doesn't have an access card.");
   }

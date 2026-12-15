@@ -35,13 +35,17 @@ import {
 import { getHostName, getPublicHost, getPublicHosts } from "@/lib/data/hosts";
 import { approveInvitation } from "@/lib/invitations";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 
-// Managing hosts and tables, against a real database. Own hosts (names starting
-// "Zzhost") and tables 9801+, removed afterwards; only against a local
-// database. The event-wide settings tests put the settings back as they found them.
+// Managing hosts and tables, against a real database, in events of the tests'
+// own (removed afterwards); only against a local database.
 const url = process.env.DATABASE_URL ?? "";
 const isLocal =
   /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+
+const EVENT_SLUG = "test-host-admin";
+let EVENT = "";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const TABLES = [9801, 9802, 9803, 9804];
 const ok = async () => ({ id: "test-email-id" });
@@ -63,11 +67,12 @@ async function rejectsWith(
 }
 const capacityOf = async (id: string) =>
   (await prisma.host.findUniqueOrThrow({ where: { id } })).capacity;
-const hostOf = async (number: number) =>
-  (await prisma.table.findUniqueOrThrow({ where: { number } })).hostId;
+const tableAt = (number: number) =>
+  prisma.table.findUniqueOrThrow({ where: { eventId_number: { eventId: EVENT, number } } });
+const hostOf = async (number: number) => (await tableAt(number)).hostId;
 
 describe("slugs", () => {
-  it("makes a stable id from a host's name", () => {
+  it("makes a stable address from a host's name", () => {
     assert.equal(slugify("Kikelomo's Guests"), "kikelomos-guests");
     assert.equal(slugify("Ìyá Òpékè's Friends"), "iya-opekes-friends");
     assert.equal(
@@ -83,25 +88,14 @@ describe(
   "host management",
   { skip: !isLocal && "DATABASE_URL is not a local database" },
   () => {
-    const removeFixtures = async () => {
-      const hosts = (
-        await prisma.host.findMany({
-          where: { name: { startsWith: "Zzhost" } },
-          select: { id: true },
-        })
-      ).map((h) => h.id);
-      await prisma.guest.deleteMany({ where: { invitedBy: { in: hosts } } });
-      await prisma.table.deleteMany({ where: { number: { in: TABLES } } });
-      await prisma.host.deleteMany({ where: { id: { in: hosts } } });
-    };
+    const removeFixtures = () => deleteTestEvent(EVENT_SLUG);
 
-    before(removeFixtures);
     beforeEach(async () => {
       mock.method(console, "error", () => {});
-      await removeFixtures();
-      // Free tables to hand out, as if the event had a few more.
+      EVENT = (await createTestEvent(EVENT_SLUG)).id;
+      // Free tables to hand out.
       await prisma.table.createMany({
-        data: TABLES.map((number) => ({ number, capacity: 2, hostId: null })),
+        data: TABLES.map((number) => ({ eventId: EVENT, number, capacity: 2, hostId: null })),
       });
     });
     afterEach(async () => {
@@ -114,12 +108,13 @@ describe(
     });
 
     describe("hosts", () => {
-      it("creates a host with an id from its name, no tables, taking requests", async () => {
-        const host = await createHost("  Zzhost  Kikelomo's Guests ");
-        assert.deepEqual(host, {
-          id: "zzhost-kikelomos-guests",
-          name: "Zzhost Kikelomo's Guests",
-        });
+      it("creates a host with an address from its name, a random id, no tables, taking requests", async () => {
+        const host = await createHost(EVENT, "  Zzhost  Kikelomo's Guests ");
+        assert.match(host.id, UUID);
+        assert.deepEqual(
+          { slug: host.slug, name: host.name },
+          { slug: "zzhost-kikelomos-guests", name: "Zzhost Kikelomo's Guests" },
+        );
         const row = await prisma.host.findUniqueOrThrow({
           where: { id: host.id },
         });
@@ -127,11 +122,11 @@ describe(
         assert.equal(row.acceptingRequests, true);
       });
 
-      it("refuses a name another host has, in any case, and gives a different id to a lookalike", async () => {
-        await createHost("Zzhost Same");
-        await rejectsWith("NAME_TAKEN", createHost("zzhost same"));
-        const lookalike = await createHost("Zzhost Same!");
-        assert.equal(lookalike.id, "zzhost-same-2");
+      it("refuses a name another host has, in any case, and gives a different address to a lookalike", async () => {
+        await createHost(EVENT, "Zzhost Same");
+        await rejectsWith("NAME_TAKEN", createHost(EVENT, "zzhost same"));
+        const lookalike = await createHost(EVENT, "Zzhost Same!");
+        assert.equal(lookalike.slug, "zzhost-same-2");
       });
 
       it("refuses names that are too short, too long or have control characters", async () => {
@@ -143,72 +138,72 @@ describe(
           "Zzhost\u0000bad",
           42,
         ]) {
-          await rejectsWith("INVALID", createHost(name));
+          await rejectsWith("INVALID", createHost(EVENT, name));
         }
       });
 
       it("renames a host, keeping its id, and refuses a name that's taken", async () => {
-        const a = await createHost("Zzhost Alpha");
-        await createHost("Zzhost Beta");
-        const renamed = await renameHost(a.id, "Zzhost Alpha Family");
+        const a = await createHost(EVENT, "Zzhost Alpha");
+        await createHost(EVENT, "Zzhost Beta");
+        const renamed = await renameHost(EVENT, a.id, "Zzhost Alpha Family");
         assert.deepEqual(renamed, {
           id: a.id,
           name: "Zzhost Alpha Family",
           changed: true,
         });
         assert.equal(
-          await getHostName(a.id),
+          await getHostName(EVENT, a.id),
           "Zzhost Alpha Family",
           "cards print the new name",
         );
-        await rejectsWith("NAME_TAKEN", renameHost(a.id, "ZZHOST BETA"));
+        await rejectsWith("NAME_TAKEN", renameHost(EVENT, a.id, "ZZHOST BETA"));
         assert.equal(
-          (await renameHost(a.id, "Zzhost Alpha Family")).changed,
+          (await renameHost(EVENT, a.id, "Zzhost Alpha Family")).changed,
           false,
         );
         await rejectsWith(
           "NOT_FOUND",
-          renameHost("no-such-host", "Zzhost Whatever"),
+          renameHost(EVENT, "no-such-host", "Zzhost Whatever"),
         );
       });
 
       it("hides a host from the public page and its requests, but not from admins or its guests' cards", async () => {
-        const host = await createHost("Zzhost Hidden");
-        await assignTable(9801, host.id);
-        await setHostAcceptingRequests(host.id, false);
+        const host = await createHost(EVENT, "Zzhost Hidden");
+        await assignTable(EVENT, 9801, host.id);
+        await setHostAcceptingRequests(EVENT, host.id, false);
 
-        assert.ok(!(await getPublicHosts()).some((h) => h.id === host.id));
-        assert.equal(await getPublicHost(host.id), null);
+        assert.ok(!(await getPublicHosts(EVENT)).some((h) => h.slug === host.slug));
+        assert.equal(await getPublicHost(EVENT, host.slug), null);
         await assert.rejects(
-          createGuestRequest({
+          createGuestRequest(EVENT, {
             name: "Zzhost Public Guest",
             email: "p@host-test.invalid",
             invitedBy: host.id,
           }),
         );
         // An admin can still add and approve guests for it, and their cards still name it.
-        const guest = await createGuest({
+        const guest = await createGuest(EVENT, {
           name: "Zzhost Admin Guest",
           email: "a@host-test.invalid",
           invitedBy: host.id,
         });
         assert.equal(
-          (await approveInvitation(guest.id, ok)).guest.tableNumber,
+          (await approveInvitation(EVENT, guest.id, ok)).guest.tableNumber,
           9801,
         );
-        assert.equal(await getHostName(host.id), "Zzhost Hidden");
+        assert.equal(await getHostName(EVENT, host.id), "Zzhost Hidden");
 
-        await setHostAcceptingRequests(host.id, true);
-        assert.ok((await getPublicHosts()).some((h) => h.id === host.id));
+        await setHostAcceptingRequests(EVENT, host.id, true);
+        assert.ok((await getPublicHosts(EVENT)).some((h) => h.slug === host.slug));
       });
 
       it("deletes a host only when it has no guests and no tables", async () => {
-        const host = await createHost("Zzhost Doomed");
-        await assignTable(9801, host.id);
-        await rejectsWith("IN_USE", deleteHost(host.id), /still has tables/);
-        await assignTable(9801, null);
+        const host = await createHost(EVENT, "Zzhost Doomed");
+        await assignTable(EVENT, 9801, host.id);
+        await rejectsWith("IN_USE", deleteHost(EVENT, host.id), /still has tables/);
+        await assignTable(EVENT, 9801, null);
 
-        const guest = await createGuest({
+        const guest = await createGuest(EVENT, {
           name: "Zzhost Rejected One",
           email: "r@host-test.invalid",
           invitedBy: host.id,
@@ -219,36 +214,36 @@ describe(
         });
         await rejectsWith(
           "IN_USE",
-          deleteHost(host.id),
+          deleteHost(EVENT, host.id),
           /1 guest record.*Hide it/,
         );
         await prisma.guest.delete({ where: { id: guest.id } });
 
-        assert.deepEqual(await deleteHost(host.id), { name: "Zzhost Doomed" });
+        assert.deepEqual(await deleteHost(EVENT, host.id), { name: "Zzhost Doomed" });
         assert.equal(await prisma.host.count({ where: { id: host.id } }), 0);
-        await rejectsWith("NOT_FOUND", deleteHost(host.id));
+        await rejectsWith("NOT_FOUND", deleteHost(EVENT, host.id));
       });
     });
 
     describe("tables", () => {
       it("gives a free table to a host, and its capacity follows the seats", async () => {
-        const host = await createHost("Zzhost Grows");
-        await assignTable(9801, host.id);
-        await assignTable(9802, host.id);
+        const host = await createHost(EVENT, "Zzhost Grows");
+        await assignTable(EVENT, 9801, host.id);
+        await assignTable(EVENT, 9802, host.id);
         assert.equal(await capacityOf(host.id), 4);
-        assert.equal((await getHostOccupancy(host.id)).capacity, 4);
+        assert.equal((await getHostOccupancy(EVENT, host.id)).capacity, 4);
       });
 
       it("moves a table between hosts, recalculating both, and keeps its card type", async () => {
-        const a = await createHost("Zzhost From");
-        const b = await createHost("Zzhost To");
-        await assignTable(9801, a.id);
+        const a = await createHost(EVENT, "Zzhost From");
+        const b = await createHost(EVENT, "Zzhost To");
+        await assignTable(EVENT, 9801, a.id);
         await prisma.table.update({
-          where: { number: 9801 },
+          where: { eventId_number: { eventId: EVENT, number: 9801 } },
           data: { cardType: "PHYSICAL" },
         });
 
-        const moved = await assignTable(9801, b.id);
+        const moved = await assignTable(EVENT, 9801, b.id);
         assert.deepEqual(moved, {
           from: "Zzhost From",
           to: "Zzhost To",
@@ -258,39 +253,35 @@ describe(
           [await capacityOf(a.id), await capacityOf(b.id)],
           [0, 2],
         );
-        assert.equal(
-          (await prisma.table.findUniqueOrThrow({ where: { number: 9801 } }))
-            .cardType,
-          "PHYSICAL",
-        );
-        assert.equal((await assignTable(9801, b.id)).changed, false);
+        assert.equal((await tableAt(9801)).cardType, "PHYSICAL");
+        assert.equal((await assignTable(EVENT, 9801, b.id)).changed, false);
       });
 
       it("gives a table up, back to nobody", async () => {
-        const host = await createHost("Zzhost Shrinks");
-        await assignTable(9801, host.id);
-        await assignTable(9801, null);
+        const host = await createHost(EVENT, "Zzhost Shrinks");
+        await assignTable(EVENT, 9801, host.id);
+        await assignTable(EVENT, 9801, null);
         assert.equal(await hostOf(9801), null);
         assert.equal(await capacityOf(host.id), 0);
       });
 
       it("refuses to move a table while approved guests are seated there, changing nothing", async () => {
-        const a = await createHost("Zzhost Busy");
-        const b = await createHost("Zzhost Wants");
-        await assignTable(9801, a.id);
-        const guest = await createGuest({
+        const a = await createHost(EVENT, "Zzhost Busy");
+        const b = await createHost(EVENT, "Zzhost Wants");
+        await assignTable(EVENT, 9801, a.id);
+        const guest = await createGuest(EVENT, {
           name: "Zzhost Seated",
           email: "s@host-test.invalid",
           invitedBy: a.id,
         });
-        await approveInvitation(guest.id, ok);
+        await approveInvitation(EVENT, guest.id, ok);
 
         await rejectsWith(
           "TABLE_BUSY",
-          assignTable(9801, b.id),
+          assignTable(EVENT, 9801, b.id),
           /1 approved guest is seated at table 9801\. Move them/,
         );
-        await rejectsWith("TABLE_BUSY", assignTable(9801, null));
+        await rejectsWith("TABLE_BUSY", assignTable(EVENT, 9801, null));
         assert.equal(await hostOf(9801), a.id);
         assert.deepEqual(
           [await capacityOf(a.id), await capacityOf(b.id)],
@@ -298,34 +289,32 @@ describe(
         );
 
         // Once the guest is no longer seated there (cancelled), the table can go.
-        await cancelGuest(guest.id);
-        assert.equal((await assignTable(9801, b.id)).changed, true);
+        await cancelGuest(EVENT, guest.id);
+        assert.equal((await assignTable(EVENT, 9801, b.id)).changed, true);
       });
 
       it("refuses an unknown table or host", async () => {
-        await rejectsWith("TABLE_NOT_FOUND", assignTable(99999, null));
-        await rejectsWith("NOT_FOUND", assignTable(9801, "no-such-host"));
+        await rejectsWith("TABLE_NOT_FOUND", assignTable(EVENT, 99999, null));
+        await rejectsWith("NOT_FOUND", assignTable(EVENT, 9801, "no-such-host"));
         assert.equal(await hostOf(9801), null);
       });
 
       it("can't be raced: an approval and the table moving away never both win", async () => {
-        const a = await createHost("Zzhost Race From");
-        const b = await createHost("Zzhost Race To");
-        await assignTable(9801, a.id);
-        const guest = await createGuest({
+        const a = await createHost(EVENT, "Zzhost Race From");
+        const b = await createHost(EVENT, "Zzhost Race To");
+        await assignTable(EVENT, 9801, a.id);
+        const guest = await createGuest(EVENT, {
           name: "Zzhost Racer",
           email: "race@host-test.invalid",
           invitedBy: a.id,
         });
         const [approval, move] = await Promise.allSettled([
-          approveInvitation(guest.id, ok),
-          assignTable(9801, b.id),
+          approveInvitation(EVENT, guest.id, ok),
+          assignTable(EVENT, 9801, b.id),
         ]);
-        const table = await prisma.table.findUniqueOrThrow({
-          where: { number: 9801 },
-        });
+        const table = await tableAt(9801);
         const seated = await prisma.guest.count({
-          where: { tableNumber: 9801, status: "APPROVED" },
+          where: { eventId: EVENT, tableNumber: 9801, status: "APPROVED" },
         });
         if (table.hostId === b.id) {
           assert.equal(
@@ -343,26 +332,26 @@ describe(
 
     describe("the overview", () => {
       it("lists each host's tables, seats and guests, and the free tables", async () => {
-        const host = await createHost("Zzhost Overview");
-        await assignTable(9801, host.id);
-        await assignTable(9802, host.id);
+        const host = await createHost(EVENT, "Zzhost Overview");
+        await assignTable(EVENT, 9801, host.id);
+        await assignTable(EVENT, 9802, host.id);
         await prisma.table.update({
-          where: { number: 9802 },
+          where: { eventId_number: { eventId: EVENT, number: 9802 } },
           data: { cardType: "PHYSICAL" },
         });
-        const seated = await createGuest({
+        const seated = await createGuest(EVENT, {
           name: "Zzhost Over One",
           email: "o1@host-test.invalid",
           invitedBy: host.id,
         });
-        await approveInvitation(seated.id, ok);
-        await createGuest({
+        await approveInvitation(EVENT, seated.id, ok);
+        await createGuest(EVENT, {
           name: "Zzhost Over Two",
           email: "o2@host-test.invalid",
           invitedBy: host.id,
         });
 
-        const overview = await getHostsOverview();
+        const overview = await getHostsOverview(EVENT);
         const summary = overview.hosts.find((h) => h.id === host.id)!;
         assert.equal(summary.capacity, 4);
         assert.equal(summary.physicalSeats, 2);
@@ -391,12 +380,17 @@ describe(
   "event settings",
   { skip: !isLocal && "DATABASE_URL is not a local database" },
   () => {
-    let original: { maxTables: number; seatsPerTable: number };
+    const SETTINGS_SLUG = "test-host-admin-settings";
+    const original = { maxTables: 6, seatsPerTable: 2 };
     before(async () => {
-      original = await getEventSettings();
+      EVENT = (await createTestEvent(SETTINGS_SLUG, original)).id;
+      await updateEventSettings(EVENT, original); // makes tables 1 to 6
+      const host = await createHost(EVENT, "Zzhost Seated Tables");
+      await assignTable(EVENT, 1, host.id);
+      await assignTable(EVENT, 2, host.id);
     });
     after(async () => {
-      await updateEventSettings(original);
+      await deleteTestEvent(SETTINGS_SLUG);
       await prisma.$disconnect();
     });
 
@@ -408,19 +402,19 @@ describe(
         { maxTables: 80, seatsPerTable: 0 },
         { maxTables: 501, seatsPerTable: 10 },
       ]) {
-        await rejectsWith("INVALID", updateEventSettings(input));
+        await rejectsWith("INVALID", updateEventSettings(EVENT, input));
       }
-      assert.deepEqual(await getEventSettings(), original);
+      assert.deepEqual(await getEventSettings(EVENT), original);
     });
 
     it("adds tables, unassigned and digital, and removes them again", async () => {
       const more = original.maxTables + 2;
-      await updateEventSettings({
+      await updateEventSettings(EVENT, {
         maxTables: more,
         seatsPerTable: original.seatsPerTable,
       });
       const added = await prisma.table.findMany({
-        where: { number: { gt: original.maxTables } },
+        where: { eventId: EVENT, number: { gt: original.maxTables } },
         orderBy: { number: "asc" },
       });
       assert.deepEqual(
@@ -430,39 +424,38 @@ describe(
           [original.maxTables + 2, null, "DIGITAL", original.seatsPerTable],
         ],
       );
-      await updateEventSettings(original);
+      await updateEventSettings(EVENT, original);
       assert.equal(
         await prisma.table.count({
-          where: { number: { gt: original.maxTables } },
+          where: { eventId: EVENT, number: { gt: original.maxTables } },
         }),
         0,
       );
     });
 
     it("refuses fewer tables while a table above the limit belongs to a host", async () => {
-      const host = await createHost("Zzhost Above");
-      await updateEventSettings({
+      const host = await createHost(EVENT, "Zzhost Above");
+      await updateEventSettings(EVENT, {
         maxTables: original.maxTables + 1,
         seatsPerTable: original.seatsPerTable,
       });
-      await assignTable(original.maxTables + 1, host.id);
+      await assignTable(EVENT, original.maxTables + 1, host.id);
       await rejectsWith(
         "TABLE_BUSY",
-        updateEventSettings(original),
+        updateEventSettings(EVENT, original),
         new RegExp(`Table ${original.maxTables + 1} is still in use`),
       );
-      await assignTable(original.maxTables + 1, null);
-      await deleteHost(host.id);
-      await updateEventSettings(original);
+      await assignTable(EVENT, original.maxTables + 1, null);
+      await deleteHost(EVENT, host.id);
+      await updateEventSettings(EVENT, original);
     });
 
     it("changes every table's seats, and every host's capacity follows", async () => {
-      const host = await prisma.host.findFirst({
-        where: { tables: { some: {} } },
+      const host = await prisma.host.findFirstOrThrow({
+        where: { eventId: EVENT, tables: { some: {} } },
         include: { tables: true },
       });
-      if (!host) return; // a database with no hosts yet has nothing to recalculate
-      await updateEventSettings({
+      await updateEventSettings(EVENT, {
         maxTables: original.maxTables,
         seatsPerTable: original.seatsPerTable + 1,
       });
@@ -470,7 +463,7 @@ describe(
         await capacityOf(host.id),
         host.tables.length * (original.seatsPerTable + 1),
       );
-      await updateEventSettings(original);
+      await updateEventSettings(EVENT, original);
       assert.equal(
         await capacityOf(host.id),
         host.tables.length * original.seatsPerTable,

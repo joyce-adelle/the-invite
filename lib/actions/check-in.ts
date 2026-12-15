@@ -2,6 +2,7 @@
 
 import type { CheckInActionResult } from "@/types/check-in";
 import { checkInGuest } from "@/lib/data/check-in";
+import { getCurrentEvent } from "@/lib/data/events";
 import { getCheckInSession } from "@/lib/admin-session";
 import { isCheckInToken } from "@/lib/check-in/check-in-path";
 import { revalidatePath } from "next/cache";
@@ -22,7 +23,7 @@ export async function confirmCheckInAction(token: string): Promise<CheckInAction
   if (!isCheckInToken(token)) return { outcome: "not-found" };
 
   try {
-    const result = await checkInGuest(token, session.user.id);
+    const result = await checkInGuest((await getCurrentEvent()).id, token, session.user.id);
     // The dashboard's attendance numbers and list changed.
     if (result.outcome === "checked-in") revalidatePath("/admin");
     return result;

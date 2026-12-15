@@ -23,6 +23,7 @@ import {
   type AccessCardDetails,
 } from "@/lib/access-card";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 import type { Guest } from "@/types/guest";
 import { accepted, fakeEmailClient, rejected } from "./fake-email";
 import { contentStreams, readCard, type Drawn } from "./pdf-helpers";
@@ -463,15 +464,19 @@ describe("access card PDF", () => {
 });
 
 // The card for a stored guest names their host, which comes from the database.
-// These make a temporary host and remove it afterwards, so they only run
-// against a local database.
+// These make a temporary event and host and remove them afterwards, so they
+// only run against a local database.
 const url = process.env.DATABASE_URL ?? "";
 const isLocal = /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+const EVENT_SLUG = "test-access-card";
+let EVENT = "";
+
 
 describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a local database" }, () => {
   const HOST_ID = "test-card";
   const guest = (overrides: Partial<Guest> = {}): Guest => ({
     id: "00000000-0000-4000-8000-000000000002",
+    eventId: EVENT,
     name: "Ada Lovelace",
     normalizedName: "adalovelace",
     email: "ada@example.com",
@@ -489,17 +494,14 @@ describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a l
     checkedInBy: null,
     ...overrides,
   });
-  const clean = async () => {
-    await prisma.table.deleteMany({ where: { hostId: HOST_ID } });
-    await prisma.host.deleteMany({ where: { id: HOST_ID } });
-  };
+  const clean = () => deleteTestEvent(EVENT_SLUG);
 
   before(async () => {
     template = await PDFDocument.load(readFileSync(accessCard.templatePath));
     box = template.getPage(accessCard.overlayPageIndex).getCropBox();
-    await clean();
+    EVENT = (await createTestEvent(EVENT_SLUG)).id;
     await prisma.host.create({
-      data: { id: HOST_ID, name: "Lovelace Family", capacity: 10, tables: { create: [{ number: 9101, capacity: 10 }] } },
+      data: { id: HOST_ID, eventId: EVENT, slug: HOST_ID, name: "Lovelace Family", capacity: 10, tables: { create: [{ number: 9101, capacity: 10 }] } },
     });
   });
   after(async () => {

@@ -13,6 +13,7 @@ import { AdminShell } from "@/components/layout/admin-shell";
 import { requireAdmin } from "@/lib/admin-session";
 import { isSuperAdmin } from "@/lib/roles";
 import { getSupportNotifications } from "@/lib/data/support";
+import { getCurrentEvent } from "@/lib/data/events";
 import { SUPPORT_ISSUE_SHORT_LABELS } from "@/lib/support";
 
 /** Open help requests for the header bell. A failure here must not take the whole panel down. */
@@ -21,7 +22,7 @@ async function loadNotifications(): Promise<{
   latest: SupportNotificationItem[];
 } | null> {
   try {
-    const { open, latest } = await getSupportNotifications();
+    const { open, latest } = await getSupportNotifications((await getCurrentEvent()).id);
     return {
       open,
       latest: latest.map((request) => ({

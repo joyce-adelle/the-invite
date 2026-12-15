@@ -1,5 +1,6 @@
 import { BackLink } from "@/components/common/back-link";
 import { getPublicHost } from "@/lib/data/hosts";
+import { getCurrentEvent } from "@/lib/data/events";
 import { notFound } from "next/navigation";
 
 /**
@@ -14,8 +15,9 @@ export default async function ResultPage({
   params: PageProps<"/invite/[hostId]">["params"];
   children: React.ReactNode;
 }) {
-  const { hostId } = await params;
-  const host = await getPublicHost(hostId);
+  // The address segment is the host's slug (the folder is still called [hostId] until PR 3 moves it).
+  const { hostId: hostSlug } = await params;
+  const host = await getPublicHost((await getCurrentEvent()).id, hostSlug);
   if (!host) notFound();
 
   return (

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/admin-session";
 import { isGuestError } from "@/lib/data/errors";
 import { GuestStatus } from "@/types/guest";
+import { getCurrentEvent } from "@/lib/data/events";
 import { cancelGuest, createGuest, rejectGuest, updateGuestDetails } from "@/lib/data/guests";
 import { getHost } from "@/lib/data/hosts";
 import { resolveSupportRequest } from "@/lib/data/support";
@@ -15,6 +16,7 @@ import { parseInvitationRequest, type InvitationRequestFieldErrors } from "@/lib
 
 // Every admin mutation goes through here. Server actions are public POST
 // endpoints, so each one checks the session itself and validates its input.
+// The event is decided on the server, never taken from the browser.
 
 /** `notice` marks a success that didn't do the whole job, so the UI shouldn't celebrate it. */
 export type AdminActionResult =
@@ -53,14 +55,14 @@ async function settle(operation: () => Promise<Outcome>): Promise<AdminActionRes
 
 async function run(
   id: unknown,
-  operation: (id: string) => Promise<Outcome>,
+  operation: (id: string, eventId: string) => Promise<Outcome>,
 ): Promise<AdminActionResult> {
   await requireAdmin();
 
   const parsed = guestIdSchema.safeParse(id);
   if (!parsed.success) return { ok: false, message: NOT_FOUND };
 
-  return settle(() => operation(parsed.data));
+  return settle(async () => operation(parsed.data, (await getCurrentEvent()).id));
 }
 
 /**
@@ -83,7 +85,8 @@ export async function createGuestAction(input: {
   if (!hostId) return { ok: false, message: UNKNOWN_HOST };
 
   return settle(async () => {
-    const guest = await createGuest({ ...parsed.data, invitedBy: hostId, createdByAdmin: true });
+    const { id: eventId } = await getCurrentEvent();
+    const guest = await createGuest(eventId, { ...parsed.data, invitedBy: hostId, createdByAdmin: true });
     return `${guest.name} was added as a pending request. Approve them from the list when you're ready. Their access card isn't emailed automatically: download it or send it yourself.`;
   });
 }
@@ -109,11 +112,11 @@ export async function updateGuestAction(
     return { ok: false, message: UNKNOWN_HOST };
   }
 
-  return run(id, async (guestId) => {
-    const { guest, changed } = await updateGuestDetails(guestId, { ...parsed.data, invitedBy: hostId });
+  return run(id, async (guestId, eventId) => {
+    const { guest, changed } = await updateGuestDetails(eventId, guestId, { ...parsed.data, invitedBy: hostId });
     if (!changed.name && !changed.email && !changed.host) return `No changes to save for ${guest.name}.`;
 
-    const host = changed.host ? await getHost(guest.invitedBy) : null;
+    const host = changed.host ? await getHost(eventId, guest.invitedBy) : null;
     const moved = host
       ? guest.status === GuestStatus.APPROVED
         ? ` They now belong to ${host.name} and are seated at table ${guest.tableNumber}.`
@@ -130,8 +133,8 @@ export async function updateGuestAction(
 }
 
 export async function approveGuestAction(id: string): Promise<AdminActionResult> {
-  return run(id, async (guestId) => {
-    const { guest, delivery } = await approveInvitation(guestId);
+  return run(id, async (guestId, eventId) => {
+    const { guest, delivery } = await approveInvitation(eventId, guestId);
     return deliveryMessage(
       `${guest.name} approved and seated at table ${guest.tableNumber}`,
       delivery,
@@ -141,15 +144,15 @@ export async function approveGuestAction(id: string): Promise<AdminActionResult>
 }
 
 export async function rejectGuestAction(id: string): Promise<AdminActionResult> {
-  return run(id, async (guestId) => {
-    const guest = await rejectGuest(guestId);
+  return run(id, async (guestId, eventId) => {
+    const guest = await rejectGuest(eventId, guestId);
     return `${guest.name}'s request was rejected. No email was sent.`;
   });
 }
 
 export async function cancelGuestAction(id: string): Promise<AdminActionResult> {
-  return run(id, async (guestId) => {
-    const guest = await cancelGuest(guestId);
+  return run(id, async (guestId, eventId) => {
+    const guest = await cancelGuest(eventId, guestId);
     return `${guest.name}'s invitation was cancelled.`;
   });
 }
@@ -163,8 +166,8 @@ export async function changeGuestTableAction(
     await requireAdmin();
     return { ok: false, message: "Choose a valid table." };
   }
-  return run(id, async (guestId) => {
-    const { guest, delivery } = await moveInvitationTable(guestId, table.data);
+  return run(id, async (guestId, eventId) => {
+    const { guest, delivery } = await moveInvitationTable(eventId, guestId, table.data);
     if (!delivery) return `${guest.name} is already at table ${guest.tableNumber}.`;
     return deliveryMessage(`${guest.name} moved to table ${guest.tableNumber}`, delivery, guest.email);
   });
@@ -172,8 +175,8 @@ export async function changeGuestTableAction(
 
 /** Sends an approved guest their access card, including when it was sent before. */
 export async function resendAccessCardAction(id: string): Promise<AdminActionResult> {
-  return run(id, async (guestId) => {
-    const { guest, delivery } = await resendAccessCard(guestId);
+  return run(id, async (guestId, eventId) => {
+    const { guest, delivery } = await resendAccessCard(eventId, guestId);
     const result = resendMessage(guest, delivery);
     // A failed email changes nothing else, so it is a plain failure.
     return result.ok ? result.message : result;
@@ -188,7 +191,7 @@ export async function resolveSupportRequestAction(id: string): Promise<AdminActi
   if (!parsed.success) return { ok: false, message: SUPPORT_NOT_FOUND };
 
   try {
-    const request = await resolveSupportRequest(parsed.data);
+    const request = await resolveSupportRequest((await getCurrentEvent()).id, parsed.data);
     // The header's notification count lives in the layout, so refresh from there down.
     revalidatePath("/admin", "layout");
     if (!request) return { ok: false, message: SUPPORT_NOT_FOUND };

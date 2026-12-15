@@ -41,6 +41,7 @@ async function deliverAccessCard(guest: Guest, send: SendCard): Promise<Invitati
     delivery = { status: "FAILED", reason: message.slice(0, 240) };
   }
   const updated = await updateCardStatus(
+    guest.eventId,
     guest.id,
     delivery.status === "SENT" ? CardStatus.SENT : CardStatus.FAILED,
   );
@@ -59,10 +60,11 @@ function deliverAutomatically(guest: Guest, send: SendCard): Promise<InvitationR
  * refused nothing is sent.
  */
 export async function approveInvitation(
+  eventId: string,
   id: string,
   send: SendCard = sendAccessCard,
 ): Promise<InvitationResult> {
-  return deliverAutomatically(await approveGuest(id), send);
+  return deliverAutomatically(await approveGuest(eventId, id), send);
 }
 
 /**
@@ -71,21 +73,23 @@ export async function approveInvitation(
  * case nothing changed and nothing is sent.
  */
 export async function moveInvitationTable(
+  eventId: string,
   id: string,
   tableNumber: number,
   send: SendCard = sendAccessCard,
 ): Promise<{ guest: Guest; delivery: CardDelivery | null }> {
-  const { guest, moved } = await updateGuestTable(id, tableNumber);
+  const { guest, moved } = await updateGuestTable(eventId, id, tableNumber);
   if (!moved) return { guest, delivery: null };
   return deliverAutomatically(guest, send);
 }
 
 /** Sends an approved guest their card again, including when it was sent before. */
 export async function resendAccessCard(
+  eventId: string,
   id: string,
   send: SendCard = sendAccessCard,
 ): Promise<InvitationResult> {
-  const guest = await getGuest(id);
+  const guest = await getGuest(eventId, id);
   if (!guest) throw new GuestError("GUEST_NOT_FOUND", `No guest with id ${id}.`);
   if (guest.status !== GuestStatus.APPROVED) {
     throw new GuestError("INVALID_STATUS", "Only approved guests have an access card.");

@@ -1,12 +1,16 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
+
 import { AccessCardType, GuestStatus, Prisma, type PrismaClient } from "@/lib/generated/prisma/client";
+import { EVENT_SEATS_LIMIT, EVENT_TABLES_LIMIT } from "@/lib/data/events";
 import { physicalArrivalsAt } from "@/lib/data/physical-check-in";
 import { prisma } from "@/lib/prisma";
 
-// Managing hosts and tables (/admin/hosts). The rules:
-//   - Tables are numbered 1 to EventSettings.maxTables, every number has a row,
-//     and each is given to one host or to none.
+// Managing an event's hosts and tables (/admin/hosts). Every function works
+// within one event (`eventId` first). The rules:
+//   - Tables are numbered 1 to the event's maxTables, every number has a row,
+//     and each is given to one of the event's hosts or to none.
 //   - A host's capacity (everyone it may bring) is always its tables' seats
 //     added up: every change here recalculates it in the same transaction.
 //   - A table where approved guests are seated never changes host, and is
@@ -33,15 +37,16 @@ export class HostAdminError extends Error {
 
 export const HOST_NAME_MIN = 2;
 export const HOST_NAME_MAX = 60;
-export const MAX_TABLES_LIMIT = 500;
-export const SEATS_LIMIT = 50;
+export const MAX_TABLES_LIMIT = EVENT_TABLES_LIMIT;
+export const SEATS_LIMIT = EVENT_SEATS_LIMIT;
 
 export type EventSettings = { maxTables: number; seatsPerTable: number };
 
-/** The settings row, or the defaults (80 tables of 10) if it has never been written. */
-export async function getEventSettings(client: Client = prisma): Promise<EventSettings> {
-  const row = await client.eventSettings.findUnique({ where: { id: 1 } });
-  return row ? { maxTables: row.maxTables, seatsPerTable: row.seatsPerTable } : { maxTables: 80, seatsPerTable: 10 };
+/** The event's table settings. */
+export async function getEventSettings(eventId: string, client: Client = prisma): Promise<EventSettings> {
+  const event = await client.event.findUnique({ where: { id: eventId }, select: { maxTables: true, seatsPerTable: true } });
+  if (!event) throw new HostAdminError("NOT_FOUND", "That event could not be found.");
+  return event;
 }
 
 // --- Reading ---
@@ -56,6 +61,7 @@ export type TableSummary = {
 
 export type HostSummary = {
   id: string;
+  slug: string;
   name: string;
   acceptingRequests: boolean;
   capacity: number;
@@ -70,28 +76,28 @@ export type HostsOverview = {
   unassigned: TableSummary[];
 };
 
-const seatedByTable = async (client: Client) =>
+const seatedByTable = async (client: Client, eventId: string) =>
   new Map(
     (
       await client.guest.groupBy({
         by: ["tableNumber"],
-        where: { status: GuestStatus.APPROVED, tableNumber: { not: null } },
+        where: { eventId, status: GuestStatus.APPROVED, tableNumber: { not: null } },
         _count: { _all: true },
       })
     ).map((row) => [row.tableNumber!, row._count._all]),
   );
 
 /** Every host with its tables and guest numbers, and the tables nobody has. */
-export async function getHostsOverview(): Promise<HostsOverview> {
+export async function getHostsOverview(eventId: string): Promise<HostsOverview> {
   const [settings, hosts, tables, seated, byStatus, checkedIn] = await Promise.all([
-    getEventSettings(),
-    prisma.host.findMany({ orderBy: { name: "asc" } }),
-    prisma.table.findMany({ orderBy: { number: "asc" } }),
-    seatedByTable(prisma),
-    prisma.guest.groupBy({ by: ["invitedBy", "status"], _count: { _all: true } }),
+    getEventSettings(eventId),
+    prisma.host.findMany({ where: { eventId }, orderBy: { name: "asc" } }),
+    prisma.table.findMany({ where: { eventId }, orderBy: { number: "asc" } }),
+    seatedByTable(prisma, eventId),
+    prisma.guest.groupBy({ by: ["invitedBy", "status"], where: { eventId }, _count: { _all: true } }),
     prisma.guest.groupBy({
       by: ["invitedBy"],
-      where: { status: GuestStatus.APPROVED, checkedInAt: { not: null } },
+      where: { eventId, status: GuestStatus.APPROVED, checkedInAt: { not: null } },
       _count: { _all: true },
     }),
   ]);
@@ -111,6 +117,7 @@ export async function getHostsOverview(): Promise<HostsOverview> {
       const own = tables.filter((table) => table.hostId === host.id).map(summary);
       return {
         id: host.id,
+        slug: host.slug,
         name: host.name,
         acceptingRequests: host.acceptingRequests,
         capacity: host.capacity,
@@ -130,8 +137,11 @@ export async function getHostsOverview(): Promise<HostsOverview> {
 }
 
 /** One host's summary, or null. */
-export async function getHostSummary(id: string): Promise<{ host: HostSummary; overview: HostsOverview } | null> {
-  const overview = await getHostsOverview();
+export async function getHostSummary(
+  eventId: string,
+  id: string,
+): Promise<{ host: HostSummary; overview: HostsOverview } | null> {
+  const overview = await getHostsOverview(eventId);
   const host = overview.hosts.find((h) => h.id === id);
   return host ? { host, overview } : null;
 }
@@ -147,7 +157,7 @@ function cleanName(name: unknown): string {
   return clean;
 }
 
-/** A stable id from a name: "Kikelomo's Guests" → "kikelomos-guests". */
+/** A stable address from a name: "Kikelomo's Guests" → "kikelomos-guests". */
 export function slugify(name: string): string {
   return (
     name
@@ -162,9 +172,9 @@ export function slugify(name: string): string {
   );
 }
 
-async function assertNameFree(tx: Tx, name: string, exceptId?: string) {
+async function assertNameFree(tx: Tx, eventId: string, name: string, exceptId?: string) {
   const taken = await tx.host.findFirst({
-    where: { name: { equals: name, mode: "insensitive" }, ...(exceptId && { id: { not: exceptId } }) },
+    where: { eventId, name: { equals: name, mode: "insensitive" }, ...(exceptId && { id: { not: exceptId } }) },
     select: { id: true },
   });
   if (taken) throw new HostAdminError("NAME_TAKEN", `There's already a host called "${name}".`);
@@ -172,49 +182,79 @@ async function assertNameFree(tx: Tx, name: string, exceptId?: string) {
 
 /** Recalculates a host's capacity from its tables. Call inside the transaction that changed them. */
 async function syncCapacity(tx: Tx, hostId: string) {
+  // Host ids are unique across events, and a host's tables are always in its event.
   const { _sum } = await tx.table.aggregate({ where: { hostId }, _sum: { capacity: true } });
   await tx.host.update({ where: { id: hostId }, data: { capacity: _sum.capacity ?? 0 } });
 }
 
-/** Takes the seating locks of these hosts, in a fixed order so two changes can't wait on each other. */
+/**
+ * Takes the seating locks of these hosts, in a fixed order so two changes can't
+ * wait on each other. Host ids are unique across events, so the locks are too.
+ */
 async function lockHosts(tx: Tx, hostIds: (string | null | undefined)[]) {
   for (const id of [...new Set(hostIds.filter((h): h is string => !!h))].sort()) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`seating:${id}`}))`;
   }
 }
 
-/** A new host with no tables, taking requests. Its id is made from the name and never changes. */
-export async function createHost(name: unknown): Promise<{ id: string; name: string }> {
+/** Serialises changes to an event's list of hosts (names and addresses must stay unique in it). */
+async function lockHostList(tx: Tx, eventId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`hosts:${eventId}`}))`;
+}
+
+/**
+ * A new host with no tables, taking requests. Its address (slug) is made from
+ * the name, unique in the event, and never changes; its id is random.
+ */
+export async function createHost(eventId: string, name: unknown): Promise<{ id: string; slug: string; name: string }> {
   const clean = cleanName(name);
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('hosts'))`;
-    await assertNameFree(tx, clean);
+    await lockHostList(tx, eventId);
+    if (!(await tx.event.findUnique({ where: { id: eventId }, select: { id: true } }))) {
+      throw new HostAdminError("NOT_FOUND", "That event could not be found.");
+    }
+    await assertNameFree(tx, eventId, clean);
     const base = slugify(clean);
-    let id = base;
-    for (let n = 2; await tx.host.findUnique({ where: { id }, select: { id: true } }); n++) id = `${base}-${n}`;
-    await tx.host.create({ data: { id, name: clean, capacity: 0 } });
-    return { id, name: clean };
+    let slug = base;
+    for (let n = 2; await tx.host.findUnique({ where: { eventId_slug: { eventId, slug } }, select: { id: true } }); n++) {
+      slug = `${base}-${n}`;
+    }
+    const id = randomUUID();
+    await tx.host.create({ data: { id, eventId, slug, name: clean, capacity: 0 } });
+    return { id, slug, name: clean };
   });
 }
 
 /** Renames a host. Its id stays the same; cards made from now on print the new name. */
-export async function renameHost(id: string, name: unknown): Promise<{ id: string; name: string; changed: boolean }> {
+export async function renameHost(
+  eventId: string,
+  id: string,
+  name: unknown,
+): Promise<{ id: string; name: string; changed: boolean }> {
   const clean = cleanName(name);
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('hosts'))`;
-    const host = await tx.host.findUnique({ where: { id }, select: { name: true } });
+    await lockHostList(tx, eventId);
+    const host = await tx.host.findUnique({ where: { eventId_id: { eventId, id } }, select: { name: true } });
     if (!host) throw new HostAdminError("NOT_FOUND", "That host could not be found.");
     if (host.name === clean) return { id, name: clean, changed: false };
-    await assertNameFree(tx, clean, id);
-    await tx.host.update({ where: { id }, data: { name: clean } });
+    await assertNameFree(tx, eventId, clean, id);
+    await tx.host.update({ where: { eventId_id: { eventId, id } }, data: { name: clean } });
     return { id, name: clean, changed: true };
   });
 }
 
 /** Shows or hides a host on the public page. Its guests and tables are untouched either way. */
-export async function setHostAcceptingRequests(id: string, accepting: boolean): Promise<{ name: string }> {
+export async function setHostAcceptingRequests(
+  eventId: string,
+  id: string,
+  accepting: boolean,
+): Promise<{ name: string }> {
   try {
-    return await prisma.host.update({ where: { id }, data: { acceptingRequests: accepting }, select: { name: true } });
+    return await prisma.host.update({
+      where: { eventId_id: { eventId, id } },
+      data: { acceptingRequests: accepting },
+      select: { name: true },
+    });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       throw new HostAdminError("NOT_FOUND", "That host could not be found.");
@@ -224,11 +264,11 @@ export async function setHostAcceptingRequests(id: string, accepting: boolean): 
 }
 
 /** Deletes a host, only when it has no guests at all and no tables, so nothing is lost. */
-export async function deleteHost(id: string): Promise<{ name: string }> {
+export async function deleteHost(eventId: string, id: string): Promise<{ name: string }> {
   return prisma.$transaction(async (tx) => {
     await lockHosts(tx, [id]);
     const host = await tx.host.findUnique({
-      where: { id },
+      where: { eventId_id: { eventId, id } },
       select: { name: true, _count: { select: { guests: true, tables: true } } },
     });
     if (!host) throw new HostAdminError("NOT_FOUND", "That host could not be found.");
@@ -241,7 +281,7 @@ export async function deleteHost(id: string): Promise<{ name: string }> {
     if (host._count.tables > 0) {
       throw new HostAdminError("IN_USE", `${host.name} still has tables. Give them up first.`);
     }
-    await tx.host.delete({ where: { id } });
+    await tx.host.delete({ where: { eventId_id: { eventId, id } } });
     return { name: host.name };
   });
 }
@@ -254,23 +294,27 @@ export async function deleteHost(id: string): Promise<{ name: string }> {
  * capacities are recalculated. The table keeps its card type.
  */
 export async function assignTable(
+  eventId: string,
   tableNumber: number,
   hostId: string | null,
 ): Promise<{ from: string | null; to: string | null; changed: boolean }> {
+  const where = { eventId_number: { eventId, number: tableNumber } };
   return prisma.$transaction(async (tx) => {
-    const found = await tx.table.findUnique({ where: { number: tableNumber }, select: { hostId: true } });
+    const found = await tx.table.findUnique({ where, select: { hostId: true } });
     if (!found) throw new HostAdminError("TABLE_NOT_FOUND", `There is no table ${tableNumber}.`);
     await lockHosts(tx, [found.hostId, hostId]);
 
     const table = await tx.table.findUniqueOrThrow({
-      where: { number: tableNumber },
+      where,
       include: { host: { select: { name: true } } },
     });
-    const target = hostId ? await tx.host.findUnique({ where: { id: hostId }, select: { name: true } }) : null;
+    const target = hostId
+      ? await tx.host.findUnique({ where: { eventId_id: { eventId, id: hostId } }, select: { name: true } })
+      : null;
     if (hostId && !target) throw new HostAdminError("NOT_FOUND", "That host could not be found.");
     if (table.hostId === hostId) return { from: table.host?.name ?? null, to: target?.name ?? null, changed: false };
 
-    const seated = await tx.guest.count({ where: { tableNumber, status: GuestStatus.APPROVED } });
+    const seated = await tx.guest.count({ where: { eventId, tableNumber, status: GuestStatus.APPROVED } });
     if (seated > 0) {
       throw new HostAdminError(
         "TABLE_BUSY",
@@ -278,7 +322,7 @@ export async function assignTable(
       );
     }
     // Printed-card guests already counted in at the door belong to this host's table.
-    const arrived = await physicalArrivalsAt(tx, tableNumber);
+    const arrived = await physicalArrivalsAt(tx, eventId, tableNumber);
     if (arrived > 0) {
       throw new HostAdminError(
         "TABLE_BUSY",
@@ -286,7 +330,7 @@ export async function assignTable(
       );
     }
 
-    await tx.table.update({ where: { number: tableNumber }, data: { hostId } });
+    await tx.table.update({ where, data: { hostId } });
     if (table.hostId) await syncCapacity(tx, table.hostId);
     if (hostId) await syncCapacity(tx, hostId);
     return { from: table.host?.name ?? null, to: target?.name ?? null, changed: true };
@@ -299,7 +343,10 @@ export async function assignTable(
  * limit belongs to a host or has ever had a guest. Fewer seats is refused while
  * a table has more approved guests than that. Every host's capacity follows.
  */
-export async function updateEventSettings(input: { maxTables: unknown; seatsPerTable: unknown }): Promise<EventSettings> {
+export async function updateEventSettings(
+  eventId: string,
+  input: { maxTables: unknown; seatsPerTable: unknown },
+): Promise<EventSettings> {
   const maxTables = Number(input.maxTables);
   const seatsPerTable = Number(input.seatsPerTable);
   if (!Number.isInteger(maxTables) || maxTables < 1 || maxTables > MAX_TABLES_LIMIT) {
@@ -312,11 +359,14 @@ export async function updateEventSettings(input: { maxTables: unknown; seatsPerT
   return prisma.$transaction(
     async (tx) => {
       // Every host's seating is affected, so hold all of them still.
-      const hosts = await tx.host.findMany({ select: { id: true } });
+      const hosts = await tx.host.findMany({ where: { eventId }, select: { id: true } });
       await lockHosts(tx, hosts.map((h) => h.id));
+      if (!(await tx.event.findUnique({ where: { id: eventId }, select: { id: true } }))) {
+        throw new HostAdminError("NOT_FOUND", "That event could not be found.");
+      }
 
       const beyond = await tx.table.findMany({
-        where: { number: { gt: maxTables } },
+        where: { eventId, number: { gt: maxTables } },
         select: { number: true, hostId: true, _count: { select: { guests: true, physicalArrivals: true } } },
       });
       const inUse = beyond
@@ -331,7 +381,7 @@ export async function updateEventSettings(input: { maxTables: unknown; seatsPerT
 
       const crowded = await tx.guest.groupBy({
         by: ["tableNumber"],
-        where: { status: GuestStatus.APPROVED, tableNumber: { not: null } },
+        where: { eventId, status: GuestStatus.APPROVED, tableNumber: { not: null } },
         _count: { _all: true },
         having: { tableNumber: { _count: { gt: seatsPerTable } } },
       });
@@ -344,7 +394,7 @@ export async function updateEventSettings(input: { maxTables: unknown; seatsPerT
 
       const counted = await tx.physicalArrival.groupBy({
         by: ["tableNumber"],
-        where: { undoneAt: null },
+        where: { eventId, undoneAt: null },
         _sum: { count: true },
       });
       const overCounted = counted.find((row) => (row._sum.count ?? 0) > seatsPerTable);
@@ -355,20 +405,20 @@ export async function updateEventSettings(input: { maxTables: unknown; seatsPerT
         );
       }
 
-      await tx.table.deleteMany({ where: { number: { gt: maxTables } } });
-      const existing = new Set((await tx.table.findMany({ select: { number: true } })).map((t) => t.number));
+      await tx.table.deleteMany({ where: { eventId, number: { gt: maxTables } } });
+      const existing = new Set(
+        (await tx.table.findMany({ where: { eventId }, select: { number: true } })).map((t) => t.number),
+      );
       const missing = Array.from({ length: maxTables }, (_, i) => i + 1).filter((n) => !existing.has(n));
       if (missing.length > 0) {
-        await tx.table.createMany({ data: missing.map((number) => ({ number, capacity: seatsPerTable, hostId: null })) });
+        await tx.table.createMany({
+          data: missing.map((number) => ({ eventId, number, capacity: seatsPerTable, hostId: null })),
+        });
       }
-      await tx.table.updateMany({ data: { capacity: seatsPerTable } });
+      await tx.table.updateMany({ where: { eventId }, data: { capacity: seatsPerTable } });
       for (const host of hosts) await syncCapacity(tx, host.id);
 
-      await tx.eventSettings.upsert({
-        where: { id: 1 },
-        create: { id: 1, maxTables, seatsPerTable },
-        update: { maxTables, seatsPerTable },
-      });
+      await tx.event.update({ where: { id: eventId }, data: { maxTables, seatsPerTable } });
       return { maxTables, seatsPerTable };
     },
     { timeout: 20_000 },

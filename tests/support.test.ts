@@ -12,12 +12,19 @@ import {
   resolveSupportRequest,
 } from "@/lib/data/support";
 import { prisma } from "@/lib/prisma";
+import { createTestEvent, deleteTestEvent } from "./test-event";
 
 // These tests write to the database in DATABASE_URL, so they only run against
 // a local one. Everything they create uses TEST_DOMAIN and is deleted afterwards.
 const TEST_DOMAIN = "@support-test.invalid";
 const url = process.env.DATABASE_URL ?? "";
 const isLocal = /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+
+// The data-layer tests work in an event of their own. The public form's action
+// saves into the app's current event (lib/data/events.ts) until event addresses
+// exist, so its rows are found by TEST_DOMAIN instead.
+const EVENT_SLUG = "test-support";
+let EVENT = "";
 
 function form(values: Record<string, string>) {
   const data = new FormData();
@@ -52,13 +59,17 @@ describe("support requests (database)", { skip: !isLocal && "DATABASE_URL is not
   const clean = () =>
     prisma.invitationSupportRequest.deleteMany({ where: { email: { endsWith: TEST_DOMAIN } } });
 
-  before(clean);
+  before(async () => {
+    await clean();
+    EVENT = (await createTestEvent(EVENT_SLUG)).id;
+  });
   afterEach(() => {
     mock.restoreAll();
     while (restores.length) restores.pop()!();
   });
   after(async () => {
     await clean();
+    await deleteTestEvent(EVENT_SLUG);
     await prisma.$disconnect();
   });
 
@@ -140,38 +151,38 @@ describe("support requests (database)", { skip: !isLocal && "DATABASE_URL is not
 
   describe("data layer", () => {
     it("lists newest first, filtered by status, with matching counts", async () => {
-      const a = await createSupportRequest({ ...input("list-a"), issueType: "OTHER", message: "a" });
-      const b = await createSupportRequest({ ...input("list-b"), issueType: "OTHER", message: "b" });
-      await resolveSupportRequest(a.id);
+      const a = await createSupportRequest(EVENT, { ...input("list-a"), issueType: "OTHER", message: "a" });
+      const b = await createSupportRequest(EVENT, { ...input("list-b"), issueType: "OTHER", message: "b" });
+      await resolveSupportRequest(EVENT, a.id);
 
       const mine = <T extends { email: string }>(rows: T[]) => rows.filter((r) => r.email.startsWith("list-"));
-      assert.deepEqual(mine(await getSupportRequests({ status: "OPEN" })).map((r) => r.id), [b.id]);
-      assert.deepEqual(mine(await getSupportRequests({ status: "RESOLVED" })).map((r) => r.id), [a.id]);
-      assert.deepEqual(mine(await getSupportRequests()).map((r) => r.id), [b.id, a.id]);
+      assert.deepEqual(mine(await getSupportRequests(EVENT, { status: "OPEN" })).map((r) => r.id), [b.id]);
+      assert.deepEqual(mine(await getSupportRequests(EVENT, { status: "RESOLVED" })).map((r) => r.id), [a.id]);
+      assert.deepEqual(mine(await getSupportRequests(EVENT)).map((r) => r.id), [b.id, a.id]);
 
-      const counts = await getSupportCounts();
+      const counts = await getSupportCounts(EVENT);
       assert.equal(counts.all, counts.OPEN + counts.RESOLVED);
       assert.ok(counts.OPEN >= 1 && counts.RESOLVED >= 1);
     });
 
     it("resolves a request, and resolving again is a harmless no-op", async () => {
-      const created = await createSupportRequest({ ...input("resolve"), issueType: "OTHER", message: "x" });
-      const resolved = await resolveSupportRequest(created.id);
+      const created = await createSupportRequest(EVENT, { ...input("resolve"), issueType: "OTHER", message: "x" });
+      const resolved = await resolveSupportRequest(EVENT, created.id);
       assert.equal(resolved?.status, "RESOLVED");
       assert.ok(resolved!.updatedAt >= created.updatedAt);
 
-      const again = await resolveSupportRequest(created.id);
+      const again = await resolveSupportRequest(EVENT, created.id);
       assert.equal(again?.status, "RESOLVED");
       assert.equal(again?.updatedAt.getTime(), resolved?.updatedAt.getTime());
     });
 
     it("returns null when resolving a request that doesn't exist", async () => {
-      assert.equal(await resolveSupportRequest("00000000-0000-4000-8000-000000000000"), null);
+      assert.equal(await resolveSupportRequest(EVENT, "00000000-0000-4000-8000-000000000000"), null);
     });
 
     it("feeds the notification bell: open total plus the newest open requests", async () => {
-      const created = await createSupportRequest({ ...input("bell"), issueType: "OTHER", message: "ring" });
-      const { open, latest } = await getSupportNotifications(3);
+      const created = await createSupportRequest(EVENT, { ...input("bell"), issueType: "OTHER", message: "ring" });
+      const { open, latest } = await getSupportNotifications(EVENT, 3);
       assert.ok(open >= 1);
       assert.ok(latest.length <= 3);
       assert.ok(latest.every((request) => request.status === "OPEN"));
@@ -179,14 +190,14 @@ describe("support requests (database)", { skip: !isLocal && "DATABASE_URL is not
       assert.equal(latest[0].name, "Test Guest");
       assert.equal(latest[0].message, "ring");
 
-      await resolveSupportRequest(created.id);
-      assert.ok(!(await getSupportNotifications(50)).latest.some((r) => r.id === created.id));
+      await resolveSupportRequest(EVENT, created.id);
+      assert.ok(!(await getSupportNotifications(EVENT, 50)).latest.some((r) => r.id === created.id));
     });
 
     it("has database limits behind the validation", async () => {
       const raw = (extra: object) =>
         prisma.invitationSupportRequest.create({
-          data: { name: "T", email: `limit${TEST_DOMAIN}`, issueType: "OTHER", message: "m", ...extra },
+          data: { eventId: EVENT, name: "T", email: `limit${TEST_DOMAIN}`, issueType: "OTHER", message: "m", ...extra },
         });
       await assert.rejects(raw({ message: "m".repeat(2001) }), /support_message_length|check constraint/i);
       await assert.rejects(raw({ name: "n".repeat(81) }), /support_name_length|check constraint/i);

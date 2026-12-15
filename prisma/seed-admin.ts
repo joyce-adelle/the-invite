@@ -1,5 +1,5 @@
 // The super admin, from ADMIN_USERNAME / ADMIN_PASSWORD (and optionally
-// ADMIN_EMAIL). Shared by both seeds (prisma/seed.ts, prisma/seed-prod.ts).
+// ADMIN_EMAIL). Used by the development seed (prisma/seed.ts).
 // Skipped when neither is set, so hosts can be seeded alone. Run it again with
 // a new ADMIN_PASSWORD to change that account's password. It also makes an
 // existing ordinary admin with that username a super admin, and re-enables it.

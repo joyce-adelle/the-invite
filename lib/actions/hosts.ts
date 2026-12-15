@@ -13,6 +13,7 @@ import {
   setHostAcceptingRequests,
   updateEventSettings,
 } from "@/lib/data/host-admin";
+import { getCurrentEvent } from "@/lib/data/events";
 import { isGuestError } from "@/lib/data/errors";
 import { setTableCardType } from "@/lib/data/guests";
 import { AccessCardType } from "@/lib/generated/prisma/enums";
@@ -31,9 +32,11 @@ const hostIdSchema = z.string().min(1).max(64);
 const tableSchema = z.number().int().positive();
 const GENERIC_ERROR = "Something went wrong on our side. Please try again.";
 
-async function settle(operation: () => Promise<{ message: string; hostId?: string }>): Promise<HostActionResult> {
+async function settle(
+  operation: (eventId: string) => Promise<{ message: string; hostId?: string }>,
+): Promise<HostActionResult> {
   try {
-    const result = await operation();
+    const result = await operation((await getCurrentEvent()).id);
     // The dashboard's capacity cards, the public page and every host page can change.
     revalidatePath("/admin", "layout");
     revalidatePath("/");
@@ -48,8 +51,8 @@ async function settle(operation: () => Promise<{ message: string; hostId?: strin
 
 export async function createHostAction(name: string): Promise<HostActionResult> {
   await requireSuperAdmin();
-  return settle(async () => {
-    const host = await createHost(name);
+  return settle(async (eventId) => {
+    const host = await createHost(eventId, name);
     return { message: `${host.name} was added. Give it some tables to seat its guests.`, hostId: host.id };
   });
 }
@@ -58,8 +61,8 @@ export async function renameHostAction(id: string, name: string): Promise<HostAc
   await requireSuperAdmin();
   const hostId = hostIdSchema.safeParse(id);
   if (!hostId.success) return { ok: false, message: "That host could not be found." };
-  return settle(async () => {
-    const host = await renameHost(hostId.data, name);
+  return settle(async (eventId) => {
+    const host = await renameHost(eventId, hostId.data, name);
     return {
       message: host.changed ? `Renamed to ${host.name}. Cards made from now on show the new name.` : "The name is unchanged.",
     };
@@ -70,8 +73,8 @@ export async function setHostAcceptingRequestsAction(id: string, accepting: bool
   await requireSuperAdmin();
   const hostId = hostIdSchema.safeParse(id);
   if (!hostId.success || typeof accepting !== "boolean") return { ok: false, message: "That host could not be found." };
-  return settle(async () => {
-    const { name } = await setHostAcceptingRequests(hostId.data, accepting);
+  return settle(async (eventId) => {
+    const { name } = await setHostAcceptingRequests(eventId, hostId.data, accepting);
     return {
       message: accepting
         ? `${name} is on the public page and taking requests again.`
@@ -84,8 +87,8 @@ export async function deleteHostAction(id: string): Promise<HostActionResult> {
   await requireSuperAdmin();
   const hostId = hostIdSchema.safeParse(id);
   if (!hostId.success) return { ok: false, message: "That host could not be found." };
-  return settle(async () => {
-    const { name } = await deleteHost(hostId.data);
+  return settle(async (eventId) => {
+    const { name } = await deleteHost(eventId, hostId.data);
     return { message: `${name} was deleted.` };
   });
 }
@@ -96,8 +99,8 @@ export async function assignTableAction(tableNumber: number, hostId: string | nu
   const table = tableSchema.safeParse(tableNumber);
   const host = hostId === null ? { success: true as const, data: null } : hostIdSchema.safeParse(hostId);
   if (!table.success || !host.success) return { ok: false, message: "Choose a valid table and host." };
-  return settle(async () => {
-    const { to, changed } = await assignTable(table.data, host.data);
+  return settle(async (eventId) => {
+    const { to, changed } = await assignTable(eventId, table.data, host.data);
     if (!changed) return { message: `Table ${table.data} is already there.` };
     return { message: to ? `Table ${table.data} now belongs to ${to}.` : `Table ${table.data} is now unassigned.` };
   });
@@ -108,8 +111,8 @@ export async function setTableTypeAction(tableNumber: number, cardType: string):
   const table = tableSchema.safeParse(tableNumber);
   const type = z.enum(AccessCardType).safeParse(cardType);
   if (!table.success || !type.success) return { ok: false, message: "Choose a valid table and card type." };
-  return settle(async () => {
-    const { changed } = await setTableCardType(table.data, type.data);
+  return settle(async (eventId) => {
+    const { changed } = await setTableCardType(eventId, table.data, type.data);
     const kind = type.data === AccessCardType.PHYSICAL ? "physical" : "digital";
     return { message: changed ? `Table ${table.data} now uses ${kind} cards.` : `Table ${table.data} already uses ${kind} cards.` };
   });
@@ -117,8 +120,11 @@ export async function setTableTypeAction(tableNumber: number, cardType: string):
 
 export async function updateEventSettingsAction(input: { maxTables: number; seatsPerTable: number }): Promise<HostActionResult> {
   await requireSuperAdmin();
-  return settle(async () => {
-    const settings = await updateEventSettings({ maxTables: input?.maxTables, seatsPerTable: input?.seatsPerTable });
+  return settle(async (eventId) => {
+    const settings = await updateEventSettings(eventId, {
+      maxTables: input?.maxTables,
+      seatsPerTable: input?.seatsPerTable,
+    });
     return { message: `There are now ${settings.maxTables} tables of ${settings.seatsPerTable} seats.` };
   });
 }

@@ -1,4 +1,6 @@
-// Hosts and their tables are seeded (prisma/seed.ts); there is no UI to manage them.
+// Every guest, host, table, help request and door count belongs to one event.
+// Foreign keys between them include event_id, so the database itself refuses a
+// link from one event's records to another's (docs/plans/stage-2-multi-event.md).
 
 generator client {
   provider = "prisma-client"
@@ -34,8 +36,47 @@ enum SupportRequestStatus {
   RESOLVED
 }
 
+enum EventStatus {
+  /// Being set up: not visible to the public.
+  DRAFT
+  /// Live: public pages take requests and staff work normally.
+  PUBLISHED
+  /// Over: read-only, and the public pages say it has ended.
+  ARCHIVED
+}
+
+model Event {
+  id               String                     @id @default(uuid()) @db.Uuid
+  /// The public address (/e/<slug>). Lowercase letters, digits and hyphens (CHECK
+  /// constraint). Never changes once the event exists: staff usernames contain it.
+  slug             String                     @unique
+  name             String
+  /// IANA time zone, e.g. "Africa/Lagos". Admin pages show dates in it.
+  timeZone         String                     @map("time_zone")
+  status           EventStatus                @default(DRAFT)
+  /// Tables are numbered 1 to maxTables, each with seatsPerTable seats (lib/data/host-admin.ts).
+  maxTables        Int                        @map("max_tables")
+  seatsPerTable    Int                        @map("seats_per_table")
+  /// Off: no card is ever emailed automatically; admins download cards and share them.
+  emailEnabled     Boolean                    @default(false) @map("email_enabled")
+  createdAt        DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  hosts            Host[]
+  tables           Table[]
+  guests           Guest[]
+  supportRequests  InvitationSupportRequest[]
+  physicalArrivals PhysicalArrival[]
+
+  @@map("events")
+}
+
 model Host {
+  /// Opaque. Hosts made before events existed keep their old slug-like ids; new ones get a UUID.
   id                String  @id
+  eventId           String  @map("event_id") @db.Uuid
+  event             Event   @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  /// The host's public address within its event (/e/<event>/invite/<slug>). Never changes.
+  slug              String
   name              String
   /// Every guest the host may bring: always its tables' seats added up (lib/data/host-admin.ts keeps it so).
   capacity          Int
@@ -43,17 +84,10 @@ model Host {
   tables            Table[]
   guests            Guest[]
 
+  @@unique([eventId, slug])
+  /// The target of the composite foreign keys that keep tables and guests in their host's event.
+  @@unique([eventId, id])
   @@map("hosts")
-}
-
-/// Event-wide settings: one row (id 1). Seeded, and editable on /admin/hosts.
-model EventSettings {
-  id            Int      @id @default(1)
-  maxTables     Int      @map("max_tables")
-  seatsPerTable Int      @map("seats_per_table")
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  @@map("event_settings")
 }
 
 /// How a table's guests get their access cards.
@@ -63,36 +97,42 @@ enum AccessCardType {
 }
 
 model Table {
-  /// Unique across the event, so a number always means one physical table.
-  number           Int               @id
+  eventId          String            @map("event_id") @db.Uuid
+  event            Event             @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  /// Unique within the event, so a number always means one physical table there.
+  number           Int
   capacity         Int
   /// PHYSICAL tables count as full; approvals and moves only use DIGITAL ones. Admins can switch it.
   cardType         AccessCardType    @default(DIGITAL) @map("card_type")
   /// Null while the table isn't given to any host.
   hostId           String?           @map("host_id")
-  host             Host?             @relation(fields: [hostId], references: [id], onDelete: Restrict)
+  host             Host?             @relation(fields: [eventId, hostId], references: [eventId, id], onDelete: Restrict)
   guests           Guest[]
   /// Guests with printed cards who arrived, counted at the door (PHYSICAL tables only).
   physicalArrivals PhysicalArrival[]
 
-  @@index([hostId])
+  @@id([eventId, number])
+  @@index([eventId, hostId])
   @@map("tables")
 }
 
 model Guest {
   id               String      @id @default(uuid()) @db.Uuid
+  eventId          String      @map("event_id") @db.Uuid
+  event            Event       @relation(fields: [eventId], references: [id], onDelete: Restrict)
   /// Exactly as the guest (or admin) entered it; printed on the access card.
   name             String
-  /// Lowercase alphanumerics of `name`, used only for duplicate detection. Admins may create
-  /// guests with the same name, so a numeric suffix keeps it unique ("janedoe", "janedoe2"…).
-  normalizedName   String      @unique @map("normalized_name")
+  /// Lowercase alphanumerics of `name`, used only for duplicate detection within the event.
+  /// Admins may create guests with the same name, so a numeric suffix keeps it unique
+  /// ("janedoe", "janedoe2"…).
+  normalizedName   String      @map("normalized_name")
   email            String
   invitedBy        String      @map("invited_by")
-  host             Host        @relation(fields: [invitedBy], references: [id], onDelete: Restrict)
+  host             Host        @relation(fields: [eventId, invitedBy], references: [eventId, id], onDelete: Restrict)
   status           GuestStatus @default(PENDING)
   /// One of the host's tables. Required while APPROVED (CHECK constraint).
   tableNumber      Int?        @map("table_number")
-  table            Table?      @relation(fields: [tableNumber], references: [number], onDelete: Restrict)
+  table            Table?      @relation(fields: [eventId, tableNumber], references: [eventId, number], onDelete: Restrict)
   cardStatus       CardStatus  @default(NOT_SENT) @map("card_status")
   /// Added by an admin ("Add a guest"). Their card is never emailed: the admin downloads it.
   createdByAdmin   Boolean     @default(false) @map("created_by_admin")
@@ -100,16 +140,18 @@ model Guest {
   approvedAt       DateTime?   @map("approved_at") @db.Timestamptz(3)
   cardSentAt       DateTime?   @map("card_sent_at") @db.Timestamptz(3)
   cancelledAt      DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+  /// Unique across every event: the QR code's address carries only this.
   checkInToken     String?     @unique @map("check_in_token")
   checkedInAt      DateTime?   @map("checked_in_at") @db.Timestamptz(3)
   checkedInBy      String?     @map("checked_in_by")
   checkedInByAdmin User?       @relation("CheckedInBy", fields: [checkedInBy], references: [id], onDelete: Restrict)
 
   // Capacity and occupancy are derived from APPROVED rows per host and per table.
-  @@index([email])
-  @@index([invitedBy, status])
-  @@index([status, tableNumber])
-  @@index([status, checkedInAt])
+  @@unique([eventId, normalizedName])
+  @@index([eventId, email])
+  @@index([eventId, invitedBy, status])
+  @@index([eventId, status, tableNumber])
+  @@index([eventId, status, checkedInAt])
   @@map("guests")
 }
 
@@ -118,6 +160,8 @@ model Guest {
 /// whether a name or email exists.
 model InvitationSupportRequest {
   id        String               @id @default(uuid()) @db.Uuid
+  eventId   String               @map("event_id") @db.Uuid
+  event     Event                @relation(fields: [eventId], references: [id], onDelete: Restrict)
   name      String
   /// Trimmed and lowercased, like Guest.email.
   email     String
@@ -128,7 +172,7 @@ model InvitationSupportRequest {
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@index([status, createdAt])
+  @@index([eventId, status, createdAt])
   @@map("invitation_support_requests")
 }
 
@@ -212,8 +256,10 @@ model Verification {
 /// haven't been undone, and never more than its seats (lib/data/physical-check-in.ts).
 model PhysicalArrival {
   id          String    @id @default(uuid()) @db.Uuid
+  eventId     String    @map("event_id") @db.Uuid
+  event       Event     @relation(fields: [eventId], references: [id], onDelete: Restrict)
   tableNumber Int       @map("table_number")
-  table       Table     @relation(fields: [tableNumber], references: [number], onDelete: Restrict)
+  table       Table     @relation(fields: [eventId, tableNumber], references: [eventId, number], onDelete: Restrict)
   /// How many arrived in this entry. Always at least 1 (CHECK constraint).
   count       Int
   recordedBy  String    @map("recorded_by")
@@ -224,7 +270,7 @@ model PhysicalArrival {
   undoneBy    String?   @map("undone_by")
   undoer      User?     @relation("UndoneBy", fields: [undoneBy], references: [id], onDelete: Restrict)
 
-  @@index([tableNumber, undoneAt])
-  @@index([recordedAt])
+  @@index([eventId, tableNumber, undoneAt])
+  @@index([eventId, recordedAt])
   @@map("physical_arrivals")
 }

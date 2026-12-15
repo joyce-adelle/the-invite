@@ -2,8 +2,8 @@ import type { AccessCardType, Host, Table } from "@/lib/generated/prisma/browser
 
 export type { AccessCardType };
 
-/** What the public site may know about a host: no capacity, no tables. */
-export type PublicHost = { id: string; name: string };
+/** What the public site may know about a host: its address and name. No id, capacity or tables. */
+export type PublicHost = { slug: string; name: string };
 
 export type HostWithTables = Host & { tables: Table[] };
 

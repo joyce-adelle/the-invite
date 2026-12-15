@@ -3,6 +3,7 @@ import { RefreshButton } from "@/components/app/check-in/refresh-button";
 import { StaffBar } from "@/components/app/check-in/staff-bar";
 import { Badge } from "@/components/ui/badge";
 import { requireCheckIn } from "@/lib/admin-session";
+import { getCurrentEvent } from "@/lib/data/events";
 import {
   getCheckInProgress,
   type Progress,
@@ -49,7 +50,7 @@ const fraction = (p: Progress) => `${p.arrived} / ${p.expected}`;
 export async function CheckInProgressView() {
   const { user } = await requireCheckIn();
   const admin = isAdmin(user);
-  const progress = await getCheckInProgress({ withRecent: admin });
+  const progress = await getCheckInProgress((await getCurrentEvent()).id, { withRecent: admin });
   const all: Progress = {
     expected: progress.digital.expected + progress.physical.expected,
     arrived: progress.digital.arrived + progress.physical.arrived,

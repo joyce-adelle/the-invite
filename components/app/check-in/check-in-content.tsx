@@ -4,6 +4,7 @@ import { RestrictedAccess } from "@/components/app/check-in/restricted-access";
 import { StaffBar } from "@/components/app/check-in/staff-bar";
 import { getCheckInSession } from "@/lib/admin-session";
 import { getCheckInView } from "@/lib/data/check-in";
+import { getCurrentEvent } from "@/lib/data/events";
 import { isCheckInToken } from "@/lib/check-in/check-in-path";
 import { isAdmin } from "@/lib/roles";
 
@@ -24,7 +25,7 @@ export async function CheckInContent({
   const session = await getCheckInSession();
   if (!session) return <RestrictedAccess token={token} />;
 
-  const guest = isCheckInToken(token) ? await getCheckInView(token) : null;
+  const guest = isCheckInToken(token) ? await getCheckInView((await getCurrentEvent()).id, token) : null;
   const canManage = isAdmin(session.user);
 
   return (

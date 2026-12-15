@@ -13,13 +13,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { dashboardHref } from "@/lib/admin-filters";
 import { requireSuperAdmin } from "@/lib/admin-session";
 import { getHostSummary } from "@/lib/data/host-admin";
+import { getCurrentEvent } from "@/lib/data/events";
 import { cn } from "@/lib/utils";
 
 /** Super admins only: one host's overview, its tables, and everything that can be changed about it. */
 export async function HostDetail({ params }: { params: PageProps<"/admin/hosts/[id]">["params"] }) {
   await requireSuperAdmin();
   const { id } = await params;
-  const found = await getHostSummary(id);
+  const found = await getHostSummary((await getCurrentEvent()).id, id);
   if (!found) notFound();
   const { host, overview } = found;
 
@@ -53,7 +54,7 @@ export async function HostDetail({ params }: { params: PageProps<"/admin/hosts/[
             )}
           </span>
         }
-        description={`Web address: /invite/${host.id}`}
+        description={`Web address: /invite/${host.slug}`}
         actions={
           <HostActions
             host={{

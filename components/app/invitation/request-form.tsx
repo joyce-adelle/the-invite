@@ -22,7 +22,7 @@ import { HostUnavailable } from "./host-unavailable";
 
 const initialState: InvitationRequestState = { status: "idle" };
 
-export function RequestForm({ hostId }: { hostId: string }) {
+export function RequestForm({ hostSlug }: { hostSlug: string }) {
   const [state, formAction, pending] = useActionState(
     submitInvitationRequest,
     initialState,
@@ -79,7 +79,7 @@ export function RequestForm({ hostId }: { hostId: string }) {
         noValidate
         className="space-y-6"
       >
-        <input type="hidden" name="hostId" value={hostId} />
+        <input type="hidden" name="hostSlug" value={hostSlug} />
 
         {formError && (
           <p
