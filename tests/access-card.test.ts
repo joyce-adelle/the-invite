@@ -638,6 +638,34 @@ describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a l
     // These use a stand-in mail client, so nothing is ever really sent.
     process.env.EMAIL_FROM ??= "TheInvite <invites@example.com>";
 
+    it("dresses the email in the colours of the event's design, and the attached card is that design too", async () => {
+      const email = async () => {
+        const { client, calls } = fakeEmailClient(accepted("mail-colours"));
+        await sendAccessCard(guest({ tableNumber: 4 }), { client });
+        const { doc, page1 } = await readCard(calls[0].payload.attachments![0].content);
+        return { html: calls[0].payload.html, front: contentStreams(doc, page1).join("\n") };
+      };
+      const { DESIGNS } = await import("@/config/designs");
+      const [first, second] = DESIGNS.map((d) => d.design.email);
+      const fronts = new Map<string, string>();
+      try {
+        for (const { key, design } of DESIGNS) {
+          await prisma.event.update({ where: { id: EVENT }, data: { designKey: key } });
+          const { html, front } = await email();
+          fronts.set(key, front);
+          assert.ok(html.includes(`bgcolor="${design.email.primary}"`), `${key}: the header is the design's colour`);
+          assert.ok(html.includes(design.email.page), `${key}: the page behind it`);
+          for (const other of DESIGNS.filter((d) => d.key !== key)) {
+            assert.ok(!html.toLowerCase().includes(other.design.email.primary.toLowerCase()), `${key}: none of ${other.key}'s colour`);
+          }
+        }
+        assert.notEqual(first.primary, second.primary, "the two designs really differ");
+        assert.equal(new Set(fronts.values()).size, DESIGNS.length, "each email carries a card of its own design");
+      } finally {
+        await prisma.event.update({ where: { id: EVENT }, data: { designKey: "classic-floral" } });
+      }
+    });
+
     it("emails the guest a warm note with their details and their card as a PDF attachment", async () => {
       const { client, calls } = fakeEmailClient(accepted("mail-1"));
       assert.deepEqual(await sendAccessCard(guest({ tableNumber: 4 }), { client }), { id: "mail-1" });

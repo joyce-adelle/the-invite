@@ -2,19 +2,22 @@ import "./no-email"; // first: nothing here may send real email
 import "dotenv/config";
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument } from "pdf-lib";
 
+import type { EmailTheme } from "@/config/designs/types";
 import { DEFAULT_DESIGN_KEY, DESIGNS, getDesign, isDesignKey } from "@/config/designs";
-import { createAccessCardPdf } from "@/lib/access-card";
+import { cardEmail, createAccessCardPdf } from "@/lib/access-card";
 import { getEvent, updateEventDesign } from "@/lib/data/events";
 import { prisma } from "@/lib/prisma";
 import { contentStreams, readCard } from "./pdf-helpers";
 import { createTestEvent, deleteTestEvent } from "./test-event";
 import type { Event } from "@/lib/generated/prisma/client";
+import type { Guest } from "@/types/guest";
 
 // The library of card designs, and which one an event prints on.
 
@@ -109,6 +112,61 @@ describe("every design in the library", () => {
       });
     });
   }
+});
+
+/** WCAG contrast ratio of two "#rrggbb" colours. */
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe("the card email's colours", () => {
+  const guest = { name: "Ada Lovelace", tableNumber: 4 } as Guest;
+  const build = (theme: EmailTheme) => cardEmail(guest, "Adelusi Family", "Ìyá Òpékè @ 80", theme);
+  const KEYS = Object.keys(getDesign(DEFAULT_DESIGN_KEY).design.email) as (keyof EmailTheme)[];
+
+  it("fills every colour of the theme, and nothing else is a colour of its own", () => {
+    // Ten made-up colours, so each one must show up, and no real design's colour may.
+    const sentinel = Object.fromEntries(KEYS.map((key, i) => [key, `#0${(i + 1).toString(16)}0${(i + 1).toString(16)}0${(i + 1).toString(16)}`])) as EmailTheme;
+    const html = build(sentinel).html.toLowerCase();
+    for (const key of KEYS) assert.ok(html.includes(sentinel[key]), `${key} is used`);
+    for (const { key, design } of DESIGNS) {
+      for (const name of KEYS) assert.ok(!html.includes(design.email[name].toLowerCase()), `${key}.${name} is hard-coded`);
+    }
+    assert.ok(!html.includes("undefined"), "no colour is missing");
+  });
+
+  it("are valid colours in every design, readable where they carry text, and complete", () => {
+    for (const { key, design } of DESIGNS) {
+      assert.deepEqual(Object.keys(design.email).sort(), [...KEYS].sort(), `${key} gives every colour`);
+      for (const [name, value] of Object.entries(design.email)) assert.match(value, /^#[0-9a-f]{6}$/i, `${key}.${name}`);
+      const { email } = design;
+      assert.ok(contrast(email.onPrimary, email.primary) >= 4.5, `${key}: the line on the header is readable`);
+      assert.ok(contrast("#ffffff", email.primary) >= 4.5, `${key}: the event's name (white) on the header is readable`);
+      for (const name of ["primary", "ink", "body", "muted"] as const) {
+        assert.ok(contrast(email[name], "#ffffff") >= 4.5, `${key}: ${name} on white is readable`);
+      }
+      assert.ok(contrast(email.primary, email.panel) >= 4.5, `${key}: the details on the panel are readable`);
+    }
+  });
+
+  it("only the classic floral's label on its panel is below AA, which it keeps to leave event #1's email as it was", () => {
+    for (const { key, design } of DESIGNS.filter((d) => d.key !== DEFAULT_DESIGN_KEY)) {
+      assert.ok(contrast(design.email.label, design.email.panel) >= 4.5, `${key}: the small labels are readable`);
+    }
+  });
+
+  it("leave event #1's email exactly as it always was", () => {
+    // A fingerprint of the email made before emails followed the design, for one
+    // guest. It also covers the email's wording, so a deliberate change to the
+    // copy changes the hash: check event #1's email is meant to change, then update it.
+    const { html } = build(getDesign("classic-floral").design.email);
+    assert.equal(createHash("sha256").update(html).digest("hex"), "cac5ca4f335873b71a08815acaf6e975a7688e81046fe3c1e21db6b2c72e95ca");
+  });
 });
 
 describe("designs in a production build", () => {

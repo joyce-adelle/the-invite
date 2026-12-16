@@ -45,6 +45,34 @@ export type TextBlock = {
   baselines: number[];
 };
 
+/**
+ * The colours of the card email, so it matches the card (hex, "#rrggbb"). Email
+ * clients ignore most modern CSS, so each is used inline.
+ */
+export type EmailTheme = {
+  /**
+   * The header band, and the greeting, the details' values and the sign-off. It
+   * must be dark enough for white text: the event's name on the header is white.
+   */
+  primary: string;
+  /** The small caps line on the header band ("Your access card"). Light, on `primary`. */
+  onPrimary: string;
+  /** The short rule under the event's name in the header. */
+  accent: string;
+  /** Behind the whole email. */
+  page: string;
+  /** Behind the table and host details. */
+  panel: string;
+  /** Lines around the panel and the QR code. */
+  line: string;
+  /** The small labels in the details panel. */
+  label: string;
+  /** Body text, then secondary text, then the quietest notes. */
+  ink: string;
+  body: string;
+  muted: string;
+};
+
 /** The guest's, host's and event's text, the QR code and the fixed labels, placed on a two-page template. */
 export type CardDesign = {
   /** The template PDF: two pages, and `overlayPageIndex` is the page the card's text is printed on. */
@@ -64,4 +92,6 @@ export type CardDesign = {
   colourOfTheDay: TextBlock;
   /** Fixed texts, the same on every card of the design. */
   staticText: CardLabel[];
+  /** The email that carries the card wears these colours. */
+  email: EmailTheme;
 };

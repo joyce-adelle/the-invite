@@ -101,4 +101,18 @@ export const classicFloral: CardDesign = {
     { text: "Table No.", x: 16.79, baseline: 65.82, size: 4.96 },
     { text: "THIS CARD ADMITS ONE", x: 86.93, baseline: 146.08, size: 4.99 },
   ],
+
+  /** The email's colours: exactly what event #1's emails always had. */
+  email: {
+    primary: "#660033",
+    onPrimary: "#e3c981",
+    accent: "#c29b40",
+    page: "#f4ede4",
+    panel: "#fbf6e9",
+    line: "#e6d6a8",
+    label: "#8a7a60",
+    ink: "#2a1a20",
+    body: "#4a3a40",
+    muted: "#6b5e63",
+  },
 };

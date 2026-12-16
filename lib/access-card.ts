@@ -7,7 +7,7 @@ import fontkit, { type Font as ShapingFont } from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 import { getDesign } from "@/config/designs";
-import type { CardDesign, NameField, TextBlock } from "@/config/designs/types";
+import type { CardDesign, EmailTheme, NameField, TextBlock } from "@/config/designs/types";
 import { checkInUrl, createCheckInQr } from "@/lib/check-in/check-in";
 import { ensureCheckInToken } from "@/lib/data/check-in";
 import { getEvent } from "@/lib/data/events";
@@ -395,7 +395,9 @@ const QR_CONTENT_ID = "check-in-qr";
 /**
  * The one email every guest gets
  */
-function cardEmail(guest: Guest, hostName: string, eventName: string) {
+// Exported so tests can check the email without sending it.
+export function cardEmail(guest: Guest, hostName: string, eventName: string, theme: EmailTheme) {
+  const t = theme;
   const subject = `Your access card for ${eventName}`;
   const table = `Table ${guest.tableNumber}`;
 
@@ -429,41 +431,41 @@ function cardEmail(guest: Guest, hostName: string, eventName: string) {
   const detailCells = details
     .map(
       ([label, value], index) =>
-        `<td align="center" valign="top" width="50%" style="padding:18px 12px;${index === 0 ? "border-right:1px solid #e6d6a8;" : ""}">
-<div style="font-family:${sans};font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#8a7a60">${e(label)}</div>
-<div style="font-family:${serif};font-size:20px;line-height:26px;font-weight:bold;color:#660033;padding-top:6px">${e(value)}</div>
+        `<td align="center" valign="top" width="50%" style="padding:18px 12px;${index === 0 ? `border-right:1px solid ${t.line};` : ""}">
+<div style="font-family:${sans};font-size:11px;letter-spacing:2px;text-transform:uppercase;color:${t.label}">${e(label)}</div>
+<div style="font-family:${serif};font-size:20px;line-height:26px;font-weight:bold;color:${t.primary};padding-top:6px">${e(value)}</div>
 </td>`,
     )
     .join("");
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(subject)}</title></head>
-<body style="margin:0;padding:0;background-color:#f4ede4">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f4ede4">${e(`Your access card is attached. ${table}, ${hostName}.`)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4ede4" style="background-color:#f4ede4">
+<body style="margin:0;padding:0;background-color:${t.page}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${t.page}">${e(`Your access card is attached. ${table}, ${hostName}.`)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${t.page}" style="background-color:${t.page}">
 <tr><td align="center" style="padding:28px 12px">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px">
-<tr><td align="center" bgcolor="#660033" style="background-color:#660033;border-radius:10px 10px 0 0;padding:36px 28px 30px">
-<div style="font-family:${sans};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#e3c981">Your access card</div>
+<tr><td align="center" bgcolor="${t.primary}" style="background-color:${t.primary};border-radius:10px 10px 0 0;padding:36px 28px 30px">
+<div style="font-family:${sans};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:${t.onPrimary}">Your access card</div>
 <div style="font-family:${serif};font-size:30px;line-height:38px;color:#ffffff;padding:10px 0 18px">${e(eventName)}</div>
-<div style="height:2px;width:56px;background-color:#c29b40;line-height:2px;font-size:2px">&nbsp;</div>
+<div style="height:2px;width:56px;background-color:${t.accent};line-height:2px;font-size:2px">&nbsp;</div>
 </td></tr>
-<tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:0 0 10px 10px;padding:34px 36px 38px;font-family:${sans};font-size:15px;line-height:25px;color:#2a1a20" align="center">
-<p style="margin:0 0 14px;font-family:${serif};font-size:22px;line-height:30px;color:#660033">${e(greeting)}</p>
-<p style="margin:0 0 26px;color:#4a3a40">${e(welcome)}</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fbf6e9" style="background-color:#fbf6e9;border:1px solid #e6d6a8;border-radius:8px;margin:0 0 26px">
+<tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:0 0 10px 10px;padding:34px 36px 38px;font-family:${sans};font-size:15px;line-height:25px;color:${t.ink}" align="center">
+<p style="margin:0 0 14px;font-family:${serif};font-size:22px;line-height:30px;color:${t.primary}">${e(greeting)}</p>
+<p style="margin:0 0 26px;color:${t.body}">${e(welcome)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${t.panel}" style="background-color:${t.panel};border:1px solid ${t.line};border-radius:8px;margin:0 0 26px">
 <tr>${detailCells}</tr>
 </table>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto 12px">
-<tr><td align="center" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e6d6a8;border-radius:8px;padding:10px">
+<tr><td align="center" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid ${t.line};border-radius:8px;padding:10px">
 <img src="cid:${QR_CONTENT_ID}" width="176" height="176" alt="Your check-in QR code" style="display:block;width:176px;height:176px;border:0">
 </td></tr>
 </table>
-<p style="margin:0 0 20px;font-size:13px;line-height:21px;color:#6b5e63">${e(qrNote)}</p>
-<p style="margin:0 0 28px;font-size:14px;line-height:23px;color:#6b5e63">${e(note)}</p>
-<div style="height:1px;width:56px;background-color:#e6d6a8;line-height:1px;font-size:1px;margin:0 auto 22px">&nbsp;</div>
-<p style="margin:0 0 4px;color:#6b5e63">${e(closing)}</p>
-<p style="margin:0;font-family:${serif};font-size:18px;color:#660033">${e(eventName)}</p>
+<p style="margin:0 0 20px;font-size:13px;line-height:21px;color:${t.muted}">${e(qrNote)}</p>
+<p style="margin:0 0 28px;font-size:14px;line-height:23px;color:${t.muted}">${e(note)}</p>
+<div style="height:1px;width:56px;background-color:${t.line};line-height:1px;font-size:1px;margin:0 auto 22px">&nbsp;</div>
+<p style="margin:0 0 4px;color:${t.muted}">${e(closing)}</p>
+<p style="margin:0;font-family:${serif};font-size:18px;color:${t.primary}">${e(eventName)}</p>
 </td></tr>
 </table>
 </td></tr>
@@ -504,7 +506,7 @@ export async function sendAccessCard(
     designKey: event.designKey,
   });
   const qr = await createCheckInQr(url);
-  const { subject, text, html } = cardEmail(guest, hostName, eventName);
+  const { subject, text, html } = cardEmail(guest, hostName, eventName, getDesign(event.designKey).design.email);
 
   return sendEmail(
     {
