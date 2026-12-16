@@ -252,6 +252,7 @@ model User {
   /// The contact email came from an invite sent to it, so it is the person's (stage 7b).
   contactEmailVerified Boolean         @default(false) @map("contact_email_verified")
   invitesSent      OrganiserInvite[] @relation("InviteSentBy")
+  resetCodes       OwnerResetCode[]
   ownerEvent       Event?            @relation("StaffOfEvent", fields: [ownerEventId], references: [id], onDelete: Restrict)
   memberships      EventMember[]
   /// A disabled account: it can't sign in, and its sessions were deleted when it was disabled.
@@ -362,4 +363,21 @@ model OrganiserInvite {
 
   @@index([createdAt])
   @@map("organiser_invites")
+}
+
+/// A 6-digit code emailed to an event's owner who forgot their password (stage
+/// 7c). Only a keyed hash of it is kept (HMAC with BETTER_AUTH_SECRET), it works
+/// for 10 minutes and 5 tries, and only the newest of an account's codes works.
+model OwnerResetCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String    @map("code_hash")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  attempts  Int       @default(0)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  @@index([userId, createdAt])
+  @@map("owner_reset_codes")
 }

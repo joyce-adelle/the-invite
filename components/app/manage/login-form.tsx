@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -188,6 +189,13 @@ export function LoginForm({ next, event, fixedEvent = false }: { next?: string; 
         {pending && <Loader2 className="animate-spin" aria-hidden />}
         {pending ? "Signing in…" : "Sign in"}
       </Button>
+      {fixedEvent && event && (
+        <p className="text-center text-sm">
+          <Link href={routes.forgotPassword(event)} className="text-primary underline underline-offset-2">
+            Forgot your password?
+          </Link>
+        </p>
+      )}
     </form>
   );
 }

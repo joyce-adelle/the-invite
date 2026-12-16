@@ -10,6 +10,12 @@ import Module from "node:module";
 // Import this file BEFORE anything from the app that uses next/headers.
 
 let current = new Headers();
+const pending: Promise<unknown>[] = [];
+
+/** Waits for the work actions scheduled with after(). */
+export async function flushAfter(): Promise<void> {
+  while (pending.length > 0) await pending.shift();
+}
 
 /** Runs `fn` as the person whose sign-in cookie headers these are (none: signed out). */
 export async function asPerson<T>(headers: Headers | null, fn: () => Promise<T>): Promise<T> {
@@ -41,6 +47,8 @@ if (!(original as { patched?: boolean }).patched) {
     }
     const loaded = original.call(this, request, parent, isMain) as Record<string, unknown>;
     if (request === "next/headers") return { ...loaded, headers: async () => current };
+    // after() runs its work once the response is sent; outside a request, straight away (tests wait for it with flushAfter).
+    if (request === "next/server") return { ...loaded, after: (work: () => unknown) => void pending.push(Promise.resolve().then(work)) };
     if (request === "next/cache") return { ...loaded, revalidatePath: () => {}, revalidateTag: () => {} };
     return loaded;
   };

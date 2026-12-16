@@ -15,6 +15,9 @@ export const routes = {
   invite: (slug: string, hostSlug: string, page?: "received" | "help") =>
     `/e/${slug}/invite/${hostSlug}${page ? `/${page}` : ""}`,
 
+  /** An event's owner who forgot their password asks for a code here. */
+  forgotPassword: (slug: string) => `/e/${encodeURIComponent(slug)}/forgot-password`,
+
   /** Signing up: making an event and its owner account, from an invite link (lib/invites.ts). */
   signUp: "/signup",
 
