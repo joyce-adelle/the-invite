@@ -130,6 +130,8 @@ Every account belongs to one event. **Signing up is creating an event** (`/signu
 
 Each event has its **own sign-in page, `/e/<address>/login`**, where staff give only their username and password. Owners are shown it (with a Copy button) after signing up, and on the Accounts page to send to staff. `/login` still works for Admins and anyone without the link. A forgotten owner password is reset by an Admin for now; owners reset their staff's on the Accounts page.
 
+**Setting up and publishing.** After signing up the owner goes through `/manage/<address>/setup`: details, design, their card (a design such as Plain lets them write the front's lines and choose a colour from its palette; the card's text, frame and email follow), tables, and **Ask to publish**. During the beta the platform Admin looks at each request on `/admin` and publishes it or declines it with a note the owner sees. A draft can be changed by its own staff; the door (check-in) opens only once it is live.
+
 ## Help requests
 
 Guests who can't register, or haven't received their card, can send a message from the invitation pages (below the form, and on the "already registered" and "no places left" screens). It needs no registration and is never linked to a guest record, so nothing about the form's response reveals whether a name or email is registered.

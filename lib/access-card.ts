@@ -6,11 +6,12 @@ import path from "node:path";
 import fontkit, { type Font as ShapingFont } from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
-import { getDesign } from "@/config/designs";
-import type { CardDesign, EmailTheme, NameField, TextBlock } from "@/config/designs/types";
+import { cardLook, frontLineText, getDesign } from "@/config/designs";
+import type { CardDesign, EmailTheme, FrontLine, NameField, TextBlock } from "@/config/designs/types";
 import { checkInUrl, createCheckInQr } from "@/lib/check-in/check-in";
 import { ensureCheckInToken } from "@/lib/data/check-in";
 import { getEvent } from "@/lib/data/events";
+import type { Event } from "@/lib/generated/prisma/client";
 import { getHostName } from "@/lib/data/hosts";
 import { sendEmail, type EmailClient } from "@/lib/email";
 import { GuestStatus, type Guest } from "@/types/guest";
@@ -32,6 +33,12 @@ export type AccessCardDetails = Pick<Guest, "id" | "name" | "status" | "tableNum
   colourOfTheDay?: string | null;
   /** Which design to print on (config/designs.ts). Missing or unknown gives the default. */
   designKey?: string | null;
+  /** The owner's touches, for a design that offers them: the front's lines and a palette colour. */
+  cardLine1?: string | null;
+  cardLine2?: string | null;
+  cardColourKey?: string | null;
+  /** The event's name, for a front line whose default it is. */
+  eventName?: string;
 };
 
 // Each design's template and font are read once per server process.
@@ -59,8 +66,8 @@ function loadAssets(design: CardDesign) {
   return loaded;
 }
 
-function colourOf(design: CardDesign) {
-  const hex = design.color.replace("#", "");
+function colourOf(hexColour: string) {
+  const hex = hexColour.replace("#", "");
   const channel = (offset: number) => parseInt(hex.slice(offset, offset + 2), 16) / 255;
   return rgb(channel(0), channel(2), channel(4));
 }
@@ -218,6 +225,33 @@ function layoutBlock(clusters: Cluster[], font: PDFFont, { size, minSize, maxWid
 
 type Colour = ReturnType<typeof rgb>;
 
+/** Like `tidyName`, without the capitals: a front line keeps its own case unless the design says otherwise. */
+function tidyFront(text: string): string {
+  return Array.from(
+    text
+      .normalize("NFC")
+      .replace(/\s+/g, " ")
+      .replace(/[\p{Cc}\p{Cf}]/gu, "")
+      .trim(),
+  )
+    .slice(0, MAX_NAME_CHARACTERS)
+    .join("")
+    .trimEnd();
+}
+
+/**
+ * Fits a front line: one line, smaller down to `oneLineMinSize`; then (when the
+ * line has them) two lines, smaller down to `minSize`; then cut short with "…".
+ */
+function layoutFront(clusters: Cluster[], font: PDFFont, line: FrontLine): NameLayout {
+  const single = layoutBlock(clusters, font, { ...line, minSize: line.oneLineMinSize, baselines: [line.baseline] } as unknown as TextBlock);
+  const fitsWhole = single.lines.length === 1 && plain(single.lines[0]) === plain(clusters);
+  if (fitsWhole || !line.twoLines) {
+    return fitsWhole ? single : layoutBlock(clusters, font, { ...line, baselines: [line.baseline] } as unknown as TextBlock);
+  }
+  return layoutBlock(clusters, font, { ...line, size: line.oneLineMinSize, baselines: line.twoLines } as unknown as TextBlock);
+}
+
 function draw(page: PDFPage, font: PDFFont, color: Colour, text: string, x: number, baseline: number, size: number) {
   // Positions in the config are measured down from the top of the visible card.
   // The page's visible area doesn't start at y = 0 in this template, so go
@@ -259,7 +293,7 @@ export async function createAccessCardPdf(card: AccessCardDetails): Promise<Uint
   }
 
   const design = getDesign(card.designKey).design;
-  const color = colourOf(design);
+  const color = colourOf(cardLook(design, card.cardColourKey).color);
   const { template, fontBytes, shaping } = await loadAssets(design);
 
   // A fresh in-memory copy for every card; the template itself is never changed.
@@ -274,6 +308,43 @@ export async function createAccessCardPdf(card: AccessCardDetails): Promise<Uint
   const font = await doc.embedFont(fontBytes, { subset: false });
   const supported = new Set(font.getCharacterSet());
   const page = doc.getPage(design.overlayPageIndex);
+
+  // A frame in the chosen colour, on both sides.
+  if (design.frame) {
+    for (const side of doc.getPages()) {
+      const box = side.getCropBox();
+      const { inset, width } = design.frame;
+      side.drawRectangle({
+        x: box.x + inset,
+        y: box.y + inset,
+        width: box.width - 2 * inset,
+        height: box.height - 2 * inset,
+        borderColor: color,
+        borderWidth: width,
+      });
+    }
+  }
+
+  // The front's words: the owner's lines (or their defaults), fixed words and a rule, centred.
+  if (design.front) {
+    const front = doc.getPage(design.overlayPageIndex === 0 ? 1 : 0);
+    const box = front.getCropBox();
+    const centred = (clusters: Cluster[], baseline: number, size: number) =>
+      drawClusters(front, font, color, clusters, (box.width - font.widthOfTextAtSize(plain(clusters), size)) / 2, baseline, size);
+    for (const line of design.front.lines) {
+      const written = line.key === "line1" ? card.cardLine1 : card.cardLine2;
+      const text = printable(tidyFront(frontLineText(line, written, card.eventName ?? "")), supported);
+      if (!text) continue;
+      const layout = layoutFront(shape(text, shaping), font, line);
+      layout.lines.forEach((l, i) => centred(l, layout.baselines[i], layout.size));
+    }
+    for (const fixed of design.front.fixed) centred(shape(fixed.text, shaping), fixed.baseline, fixed.size);
+    if (design.front.rule) {
+      const { baseline, width } = design.front.rule;
+      const y = box.y + box.height - baseline;
+      front.drawLine({ start: { x: box.x + (box.width - width) / 2, y }, end: { x: box.x + (box.width + width) / 2, y }, thickness: 0.8, color });
+    }
+  }
 
   for (const label of design.staticText) {
     draw(page, font, color, label.text, label.x, label.baseline, label.size);
@@ -340,7 +411,20 @@ async function checkInUrlOf(guest: Guest): Promise<string> {
 }
 
 /** What the card says about the event itself. */
-type EventCardText = { venue: string | null; colourOfTheDay: string | null; designKey: string | null };
+export type EventCardText = Pick<Event, "name" | "venue" | "colourOfTheDay" | "designKey" | "cardLine1" | "cardLine2" | "cardColourKey">;
+
+/** What the card takes from its event. */
+export function cardTextOf(event: EventCardText) {
+  return {
+    venue: event.venue,
+    colourOfTheDay: event.colourOfTheDay,
+    designKey: event.designKey,
+    cardLine1: event.cardLine1,
+    cardLine2: event.cardLine2,
+    cardColourKey: event.cardColourKey,
+    eventName: event.name,
+  };
+}
 
 /** The event's text for its cards. Throws if the event can't be found. */
 async function eventTextOf(eventId: string): Promise<EventCardText> {
@@ -355,14 +439,12 @@ async function eventTextOf(eventId: string): Promise<EventCardText> {
  * `eventText` when making many cards for one event, to read it once.
  */
 export async function createGuestAccessCard(guest: Guest, eventText?: EventCardText): Promise<Uint8Array> {
-  const { venue, colourOfTheDay, designKey } = eventText ?? (await eventTextOf(guest.eventId));
+  const event = eventText ?? (await eventTextOf(guest.eventId));
   return createAccessCardPdf({
     ...guest,
     hostName: await hostNameOf(guest),
     checkInUrl: await checkInUrlOf(guest),
-    venue,
-    colourOfTheDay,
-    designKey,
+    ...cardTextOf(event),
   });
 }
 
@@ -501,12 +583,10 @@ export async function sendAccessCard(
     ...guest,
     hostName,
     checkInUrl: url,
-    venue: event.venue,
-    colourOfTheDay: event.colourOfTheDay,
-    designKey: event.designKey,
+    ...cardTextOf(event),
   });
   const qr = await createCheckInQr(url);
-  const { subject, text, html } = cardEmail(guest, hostName, eventName, getDesign(event.designKey).design.email);
+  const { subject, text, html } = cardEmail(guest, hostName, eventName, cardLook(getDesign(event.designKey).design, event.cardColourKey).email);
 
   return sendEmail(
     {

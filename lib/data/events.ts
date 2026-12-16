@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isDesignKey } from "@/config/designs";
+import type { CardLook } from "@/lib/validation/card-look";
 import { isCheckInToken } from "@/lib/check-in/check-in-path";
 import type { Event, Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -145,7 +146,9 @@ export const checkNewEventInput = (input: NewEvent): string | null => checkNewEv
  */
 export async function setEventStatus(slug: string, status: Event["status"]): Promise<Event | null> {
   if (!["DRAFT", "PUBLISHED", "ARCHIVED"].includes(status)) throw new Error(`"${status}" isn't an event status.`);
-  const { count } = await prisma.event.updateMany({ where: { slug }, data: { status } });
+  // A request to publish only means something on a draft; any other status settles it.
+  const settled = status === "DRAFT" ? {} : { publishRequestedAt: null, publishNote: null };
+  const { count } = await prisma.event.updateMany({ where: { slug }, data: { status, ...settled } });
   return count === 1 ? getEventBySlug(slug) : null;
 }
 
@@ -181,4 +184,81 @@ export async function updateEventDesign(eventId: string, designKey: string): Pro
     data: { designKey },
   });
   return count === 1 ? getEvent(eventId) : null;
+}
+
+/** Saves the card's front lines and colour (already checked against the design). Null for a missing or ended event. */
+export async function updateEventLook(eventId: string, look: CardLook): Promise<Event | null> {
+  const { count } = await prisma.event.updateMany({
+    where: { id: eventId, status: { not: "ARCHIVED" } },
+    data: { cardLine1: look.cardLine1, cardLine2: look.cardLine2, cardColourKey: look.cardColourKey },
+  });
+  return count === 1 ? getEvent(eventId) : null;
+}
+
+// --- Asking to publish (the platform Admin approves) ---
+
+/** The owner asks the Admin to publish their draft. False when it isn't a draft. */
+export async function requestPublish(eventId: string): Promise<boolean> {
+  const { count } = await prisma.event.updateMany({
+    where: { id: eventId, status: "DRAFT" },
+    data: { publishRequestedAt: new Date(), publishNote: null },
+  });
+  return count === 1;
+}
+
+/** The owner takes the request back. False when there was none. */
+export async function withdrawPublishRequest(eventId: string): Promise<boolean> {
+  const { count } = await prisma.event.updateMany({
+    where: { id: eventId, status: "DRAFT", publishRequestedAt: { not: null } },
+    data: { publishRequestedAt: null },
+  });
+  return count === 1;
+}
+
+export type PublishRequest = Pick<Event, "id" | "slug" | "name" | "publishRequestedAt" | "designKey" | "venue" | "maxTables" | "seatsPerTable"> & {
+  owners: { username: string; contactEmail: string | null }[];
+};
+
+/** Drafts waiting for the Admin, oldest request first, with who owns each. */
+export async function listPublishRequests(): Promise<PublishRequest[]> {
+  const rows = await prisma.event.findMany({
+    where: { status: "DRAFT", publishRequestedAt: { not: null } },
+    orderBy: { publishRequestedAt: "asc" },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      publishRequestedAt: true,
+      designKey: true,
+      venue: true,
+      maxTables: true,
+      seatsPerTable: true,
+      members: {
+        where: { role: "OWNER" },
+        select: { user: { select: { displayUsername: true, username: true, name: true, contactEmail: true } } },
+      },
+    },
+  });
+  return rows.map(({ members, ...event }) => ({
+    ...event,
+    owners: members.map(({ user }) => ({ username: user.displayUsername ?? user.username ?? user.name, contactEmail: user.contactEmail })),
+  }));
+}
+
+/** The Admin publishes a waiting draft. False when it isn't waiting (any more). */
+export async function approvePublish(eventId: string): Promise<boolean> {
+  const { count } = await prisma.event.updateMany({
+    where: { id: eventId, status: "DRAFT", publishRequestedAt: { not: null } },
+    data: { status: "PUBLISHED", publishRequestedAt: null, publishNote: null },
+  });
+  return count === 1;
+}
+
+/** The Admin turns a request down, saying why; the event stays a draft. False when it isn't waiting. */
+export async function declinePublish(eventId: string, note: string): Promise<boolean> {
+  const { count } = await prisma.event.updateMany({
+    where: { id: eventId, status: "DRAFT", publishRequestedAt: { not: null } },
+    data: { publishRequestedAt: null, publishNote: note },
+  });
+  return count === 1;
 }

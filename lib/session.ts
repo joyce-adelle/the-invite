@@ -9,7 +9,7 @@ import { getEventBySlug } from "@/lib/data/events";
 import { accessFor, eventAllowsWrites, eventNotEditableReason, type EventAccess } from "@/lib/event-access";
 import type { Event } from "@/lib/generated/prisma/client";
 import { routes } from "@/lib/routes";
-import { atLeast, EVENT_ROLE, homeFor, type EventRole } from "@/lib/roles";
+import { atLeast, EVENT_ROLE, homeFor, isPlatformSuperAdmin, type EventRole } from "@/lib/roles";
 
 // Server-side access checks. Every protected page, server action and route
 // handler must call one of these itself, with the event's address: layouts
@@ -79,4 +79,21 @@ export async function requireEventWrite(
   const access = await requireEventRole(slug, min);
   if (!eventAllowsWrites(access.event, access.user)) return { refused: eventNotEditableReason(access.event) };
   return { access };
+}
+
+/** The signed-in platform Admin, or null for anyone else (signed out, disabled, or not an Admin). */
+export async function getPlatformAdmin() {
+  const session = await getCurrentSession();
+  return session && isPlatformSuperAdmin(session.user) ? session : null;
+}
+
+/**
+ * For the Admin's own pages (/admin). Signed out goes to sign in; anyone else
+ * signed in gets "not found", so nothing says the page exists.
+ */
+export async function requirePlatformAdmin() {
+  const session = await getCurrentSession();
+  if (!session) redirect(routes.login());
+  if (!isPlatformSuperAdmin(session.user)) notFound();
+  return session;
 }

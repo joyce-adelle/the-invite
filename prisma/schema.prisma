@@ -59,6 +59,15 @@ model Event {
   colourOfTheDay   String?                    @map("colour_of_the_day")
   /// Which card design the event prints on (config/designs.ts). The app checks it against the library; an unknown key falls back to the default design.
   designKey        String                     @default("classic-floral") @map("design_key")
+  /// The card's front lines, for a design that has them (config/designs). Empty means the design's default.
+  cardLine1        String?                    @map("card_line_1")
+  cardLine2        String?                    @map("card_line_2")
+  /// A colour from the design's palette. Unknown or empty means the design's first.
+  cardColourKey    String?                    @map("card_colour_key")
+  /// Set while the owner is asking the platform Admin to publish this draft.
+  publishRequestedAt DateTime?                @map("publish_requested_at") @db.Timestamptz(3)
+  /// Why the Admin declined, shown to the owner until they ask again.
+  publishNote      String?                    @map("publish_note")
   status           EventStatus                @default(DRAFT)
   /// Tables are numbered 1 to maxTables, each with seatsPerTable seats (lib/data/host-management.ts).
   maxTables        Int                        @map("max_tables")

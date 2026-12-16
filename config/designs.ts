@@ -1,6 +1,6 @@
 import { classicFloral } from "./designs/classic-floral";
 import { plain } from "./designs/plain";
-import type { CardDesign } from "./designs/types";
+import type { CardDesign, EmailTheme, FrontLine } from "./designs/types";
 
 // The library of card designs an event can choose from
 // (docs/plans/stage-4-designs-library.md). A design is made by the platform's
@@ -29,7 +29,7 @@ export const DESIGNS: readonly DesignEntry[] = [
   {
     key: "plain",
     name: "Plain",
-    description: "A green frame on cream paper, with no artwork.",
+    description: "Cream paper with a frame, in a colour you choose, and your own words on the front.",
     design: plain,
   },
 ];
@@ -42,4 +42,21 @@ export const isDesignKey = (key: unknown): key is string => typeof key === "stri
  */
 export function getDesign(key: string | null | undefined): DesignEntry {
   return DESIGNS.find((d) => d.key === key) ?? DESIGNS.find((d) => d.key === DEFAULT_DESIGN_KEY)!;
+}
+
+/**
+ * The colours an event's card and email wear: the palette colour it chose, or
+ * the design's first one when the key is missing or no longer in the palette, or
+ * the design's own colours when it has no palette.
+ */
+export function cardLook(design: CardDesign, colourKey: string | null | undefined): { color: string; email: EmailTheme; colourKey: string | null } {
+  const palette = design.palette ?? [];
+  const chosen = palette.find((c) => c.key === colourKey) ?? palette[0];
+  return chosen ? { color: chosen.color, email: chosen.email, colourKey: chosen.key } : { color: design.color, email: design.email, colourKey: null };
+}
+
+/** What a front line says: what the owner wrote, or the line's default (the event's name, or fixed words). */
+export function frontLineText(line: FrontLine, written: string | null | undefined, eventName: string): string {
+  const text = written?.trim() || (line.default === "EVENT_NAME" ? eventName : line.default);
+  return line.uppercase ? text.toLocaleUpperCase("en") : text;
 }

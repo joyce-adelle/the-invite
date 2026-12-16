@@ -130,17 +130,17 @@ describe("event addresses and status", { skip: !isLocal && "DATABASE_URL is not 
     it("keeps old links working without a redirect ever standing in front of a live page", async () => {
       const { default: config } = await import("../next.config");
       const redirects = await config.redirects!();
-      assert.ok(redirects.length >= 10);
+      assert.ok(redirects.length >= 9);
       // Redirects are checked before any page, so none may start where a live page does...
       const LIVE = ["/e/", "/manage/", "/check-in/event/", "/login"];
       for (const { source, destination } of redirects) {
         assert.ok(!LIVE.some((live) => source.startsWith(live)), `${source} would hide a live page`);
         // ...and each leads to one.
-        assert.ok(LIVE.some((live) => destination.startsWith(live)) || destination === "/manage", `${source} goes to ${destination}, which isn't a live page`);
+        assert.ok(LIVE.some((live) => destination.startsWith(live)), `${source} goes to ${destination}, which isn't a live page`);
+        assert.notEqual(source, "/admin", "/admin is the platform Admin's own page");
       }
       const to = (path: string) => redirects.find((r) => r.source === path)?.destination;
       assert.equal(to("/admin/login"), "/login");
-      assert.equal(to("/admin"), "/manage");
       assert.equal(to("/admin/:slug/:path*"), "/manage/:slug/:path*", "an event's old /admin address becomes /manage");
       // The specific event #1 links come before that catch-all, which would read "hosts" as an event.
       const order = redirects.map((r) => r.source);

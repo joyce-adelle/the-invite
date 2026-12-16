@@ -160,8 +160,8 @@ function SignedUp({ slug, eventName, signedIn, username }: Done & { username: st
         path={routes.event(slug)}
         hint="Share this with your guests once the event is published."
       />
-      <Link href={signedIn ? routes.manage(slug) : routes.login({ event: slug })} className={cn(buttonVariants({ size: "lg" }), "h-11 w-full text-base")}>
-        {signedIn ? "Go to your event" : "Sign in to your event"} <ArrowRight aria-hidden />
+      <Link href={signedIn ? routes.manageSetup(slug) : routes.login({ event: slug })} className={cn(buttonVariants({ size: "lg" }), "h-11 w-full text-base")}>
+        {signedIn ? "Set up your event" : "Sign in to your event"} <ArrowRight aria-hidden />
       </Link>
     </div>
   );

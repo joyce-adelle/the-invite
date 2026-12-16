@@ -216,7 +216,8 @@ describe("who may change an event's details", () => {
     const body = schema.slice(schema.indexOf("export const eventDetailsSchema"), schema.indexOf("export type EventDetails"));
     assert.deepEqual([...body.matchAll(/^\s{2}(\w+)[:,]/gm)].map((m) => m[1]), ["name", "timeZone", "venue", "colourOfTheDay"]);
     const data = read("lib/data/events.ts");
-    const update = data.slice(data.indexOf("export async function updateEventDetails"));
+    const start = data.indexOf("export async function updateEventDetails");
+    const update = data.slice(start, data.indexOf("\n}\n", start));
     assert.deepEqual(
       [...update.slice(update.indexOf("data: {")).matchAll(/^\s{6}(\w+):/gm)].map((m) => m[1]),
       ["name", "timeZone", "venue", "colourOfTheDay"],

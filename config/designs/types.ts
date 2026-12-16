@@ -73,6 +73,35 @@ export type EmailTheme = {
   muted: string;
 };
 
+/**
+ * A line on the front of the card (page 1) that the owner may change, centred.
+ * It is set on one line, smaller down to `oneLineMinSize`; then on the two
+ * `twoLines` baselines, smaller down to `minSize`; only then cut short with "…".
+ */
+export type FrontLine = {
+  key: "line1" | "line2";
+  /** What the owner sees in the wizard. */
+  label: string;
+  /** The most characters the owner may type. At most 60 (the database's limit). */
+  max: number;
+  /** The text while the owner has typed nothing: fixed words, or the event's name. */
+  default: string | "EVENT_NAME";
+  /** Printed in capitals, like the rest of the card's values. */
+  uppercase: boolean;
+  baseline: number;
+  size: number;
+  oneLineMinSize: number;
+  twoLines?: [number, number];
+  minSize: number;
+  maxWidth: number;
+};
+
+/** Fixed words on the front, centred. */
+export type FrontText = { text: string; baseline: number; size: number };
+
+/** A colour the owner may choose: the card's text and frame, and the email's theme. */
+export type PaletteColour = { key: string; name: string; color: string; email: EmailTheme };
+
 /** The guest's, host's and event's text, the QR code and the fixed labels, placed on a two-page template. */
 export type CardDesign = {
   /** The template PDF: two pages, and `overlayPageIndex` is the page the card's text is printed on. */
@@ -94,4 +123,10 @@ export type CardDesign = {
   staticText: CardLabel[];
   /** The email that carries the card wears these colours. */
   email: EmailTheme;
+  /** What the owner may write on the front (page 1), with its fixed words and a short rule. Without it, page 1 is the template's own. */
+  front?: { lines: FrontLine[]; fixed: FrontText[]; rule?: { baseline: number; width: number } };
+  /** Colours the owner may choose; the first is the default. Without it, `color` and `email` are the design's only look. */
+  palette?: PaletteColour[];
+  /** A border drawn on both pages in the chosen colour, `inset` points from the edge. */
+  frame?: { inset: number; width: number };
 };

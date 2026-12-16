@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createGuestAccessCard } from "@/lib/access-card";
+import { createGuestAccessCard, type EventCardText } from "@/lib/access-card";
 import type { ZipEntry } from "@/lib/zip";
 import { safeFileName } from "@/lib/zip";
 import type { Guest } from "@/types/guest";
@@ -10,7 +10,7 @@ import type { Guest } from "@/types/guest";
 /** Cards made at once. A few at a time is faster, and still only a few cards in memory. */
 const AT_ONCE = 4;
 
-type EventCardInfo = { maxTables: number; venue: string | null; colourOfTheDay: string | null; designKey: string | null };
+type EventCardInfo = EventCardText & { maxTables: number };
 type MakeCard = (guest: Guest, event: EventCardInfo) => Promise<Uint8Array>;
 
 /** One PDF per guest, named so a folder sorts by table: "Table 03 - Tunde Bakare.pdf". */

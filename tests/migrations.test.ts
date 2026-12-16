@@ -170,6 +170,14 @@ describe("migrating to many events", { skip: !isLocal && "DATABASE_URL is not a 
       await assert.rejects(db.query(`UPDATE events SET design_key = NULL WHERE id = $1`, [FIRST_EVENT]), /not-null|null value/);
     });
 
+    it("keeps the card's front lines and colour within bounds, and a publish request on drafts only", async () => {
+      const { rows } = await db.query(`SELECT card_line_1, card_line_2, card_colour_key, publish_requested_at, publish_note FROM events WHERE id = $1`, [FIRST_EVENT]);
+      assert.deepEqual(rows, [{ card_line_1: null, card_line_2: null, card_colour_key: null, publish_requested_at: null, publish_note: null }]);
+      await assert.rejects(db.query(`UPDATE events SET card_line_1 = '' WHERE id = $1`, [FIRST_EVENT]), /events_card_line_1_length/);
+      await assert.rejects(db.query(`UPDATE events SET card_colour_key = 'Bad Key' WHERE id = $1`, [FIRST_EVENT]), /events_card_colour_key_format/);
+      await assert.rejects(db.query(`UPDATE events SET publish_requested_at = now() WHERE id = $1`, [FIRST_EVENT]), /events_publish_request_draft_only/, "event #1 has ended");
+    });
+
     it("names the event role MANAGER and the guest flag created_by_manager, keeping every value", async () => {
       const { rows: roles } = await db.query(`SELECT unnest(enum_range(NULL::"EventRole"))::text AS role`);
       assert.deepEqual(roles.map((r) => r.role), ["OWNER", "MANAGER", "CHECK_IN"], "no ADMIN event role is left");

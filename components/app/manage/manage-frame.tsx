@@ -104,7 +104,15 @@ export async function ManageFrame({ slug, children }: { slug: string; children: 
           </div>
         }
       >
-        <EventStatusNotice status={event.status} canWrite={eventAllowsWrites(event, user)} />
+        <EventStatusNotice
+          status={event.status}
+          canWrite={eventAllowsWrites(event, user)}
+          owner={
+            role === EVENT_ROLE.OWNER
+              ? { setupHref: routes.manageSetup(slug, "publish"), waiting: event.publishRequestedAt !== null, note: event.publishNote }
+              : undefined
+          }
+        />
         {children}
       </ManageShell>
     </EventProvider>

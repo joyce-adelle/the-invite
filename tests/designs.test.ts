@@ -10,11 +10,11 @@ import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument } from "pdf-lib";
 
 import type { EmailTheme } from "@/config/designs/types";
-import { DEFAULT_DESIGN_KEY, DESIGNS, getDesign, isDesignKey } from "@/config/designs";
+import { cardLook, DEFAULT_DESIGN_KEY, DESIGNS, frontLineText, getDesign, isDesignKey } from "@/config/designs";
 import { cardEmail, createAccessCardPdf } from "@/lib/access-card";
 import { getEvent, updateEventDesign } from "@/lib/data/events";
 import { prisma } from "@/lib/prisma";
-import { contentStreams, readCard } from "./pdf-helpers";
+import { contentStreams, drawnText, readCard } from "./pdf-helpers";
 import { createTestEvent, deleteTestEvent } from "./test-event";
 import type { Event } from "@/lib/generated/prisma/client";
 import type { Guest } from "@/types/guest";
@@ -77,11 +77,15 @@ describe("every design in the library", () => {
         assert.ok(readFileSync(design.fontPath).length > 1000);
       });
 
-      it("is the template for its own cards: page 1 is left as it was, and the text goes on page 2", async () => {
+      it("is the template for its own cards: page 1 keeps the template (adding only the front's words and frame), and the text goes on page 2", async () => {
         const template = await PDFDocument.load(readFileSync(design.templatePath));
         const { doc, drawn } = await readCard(await card(key));
         assert.equal(doc.getPageCount(), 2);
-        assert.deepEqual(contentStreams(doc, doc.getPage(0)), contentStreams(template, template.getPage(0)));
+        const original = contentStreams(template, template.getPage(0));
+        const front = contentStreams(doc, doc.getPage(0));
+        // pdf-lib wraps the template's drawing in a save/restore ("q" … "Q") before adding to it.
+        if (design.front || design.frame) assert.ok(front.join("\n").includes(original.join("\n")), "the template's own drawing is kept, unchanged");
+        else assert.deepEqual(front, original, "a design without a front leaves page 1 exactly as it is");
         const text = drawn.map((run) => run.text).join("\n");
         for (const expected of ["ỌLÁWÁLÉ ṢÉGUN ADÉYẸMÍ", "ADELUSI FAMILY", "TABLE 12", "THE BANQUET HALL, IBADAN", "WHITE AND GOLD"]) {
           assert.ok(text.includes(expected), `${expected} is printed`);
@@ -140,11 +144,16 @@ describe("the card email's colours", () => {
     assert.ok(!html.includes("undefined"), "no colour is missing");
   });
 
-  it("are valid colours in every design, readable where they carry text, and complete", () => {
-    for (const { key, design } of DESIGNS) {
-      assert.deepEqual(Object.keys(design.email).sort(), [...KEYS].sort(), `${key} gives every colour`);
-      for (const [name, value] of Object.entries(design.email)) assert.match(value, /^#[0-9a-f]{6}$/i, `${key}.${name}`);
-      const { email } = design;
+  const themes = () =>
+    DESIGNS.flatMap(({ key, design }) => [
+      { key, email: design.email },
+      ...(design.palette ?? []).map((colour) => ({ key: `${key}/${colour.key}`, email: colour.email })),
+    ]);
+
+  it("are valid colours in every design and every palette colour, readable where they carry text, and complete", () => {
+    for (const { key, email } of themes()) {
+      assert.deepEqual(Object.keys(email).sort(), [...KEYS].sort(), `${key} gives every colour`);
+      for (const [name, value] of Object.entries(email)) assert.match(value, /^#[0-9a-f]{6}$/i, `${key}.${name}`);
       assert.ok(contrast(email.onPrimary, email.primary) >= 4.5, `${key}: the line on the header is readable`);
       assert.ok(contrast("#ffffff", email.primary) >= 4.5, `${key}: the event's name (white) on the header is readable`);
       for (const name of ["primary", "ink", "body", "muted"] as const) {
@@ -155,8 +164,8 @@ describe("the card email's colours", () => {
   });
 
   it("only the classic floral's label on its panel is below AA, which it keeps to leave event #1's email as it was", () => {
-    for (const { key, design } of DESIGNS.filter((d) => d.key !== DEFAULT_DESIGN_KEY)) {
-      assert.ok(contrast(design.email.label, design.email.panel) >= 4.5, `${key}: the small labels are readable`);
+    for (const { key, email } of themes().filter((t) => t.key !== DEFAULT_DESIGN_KEY)) {
+      assert.ok(contrast(email.label, email.panel) >= 4.5, `${key}: the small labels are readable`);
     }
   });
 
@@ -179,6 +188,80 @@ describe("designs in a production build", () => {
       assert.ok(existsSync(`public/designs/${key}.jpg`), `${key} has a picture: run npm run designs:previews`);
       assert.ok(design.templatePath.startsWith(`template/designs/${key}/`), `${key}'s template is in its own folder`);
       assert.ok(/^template\/(fonts|designs\/[a-z0-9-]+)\//.test(design.fontPath), `${key}'s font is where the build looks`);
+    }
+  });
+});
+
+describe("what a design lets an owner change", () => {
+  it("has palette colours with unique keys shaped as the database allows, each readable on the card's paper", () => {
+    for (const { key, design } of DESIGNS) {
+      const palette = design.palette ?? [];
+      assert.equal(new Set(palette.map((c) => c.key)).size, palette.length, `${key}: unique colour keys`);
+      for (const colour of palette) {
+        assert.match(colour.key, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+        assert.equal(colour.email.primary, colour.color, `${key}/${colour.key}: the email's header is the card's colour`);
+        assert.ok(contrast(colour.color, "#fbf8f1") >= 7, `${key}/${colour.key}: dark enough for small text on the card`);
+      }
+      if (palette.length > 0) assert.equal(palette[0].color, design.color, `${key}: the first colour is the design's own`);
+    }
+  });
+
+  it("has front lines within the database's 60 characters, with a label and a default", () => {
+    for (const { key, design } of DESIGNS) {
+      for (const line of design.front?.lines ?? []) {
+        assert.ok(line.max >= 1 && line.max <= 60, `${key}.${line.key}`);
+        assert.ok(line.label.trim() && line.default.trim(), `${key}.${line.key}`);
+      }
+      assert.equal(new Set((design.front?.lines ?? []).map((l) => l.key)).size, design.front?.lines.length ?? 0);
+    }
+  });
+
+  it("picks the chosen palette colour, the first for an unknown one, and the design's own without a palette", () => {
+    const plainDesign = getDesign("plain").design;
+    assert.equal(cardLook(plainDesign, "navy").color, "#1f3a5f");
+    assert.equal(cardLook(plainDesign, "navy").email.primary, "#1f3a5f");
+    assert.equal(cardLook(plainDesign, "gone").colourKey, plainDesign.palette![0].key);
+    assert.equal(cardLook(plainDesign, null).color, plainDesign.color);
+    const floral = getDesign(DEFAULT_DESIGN_KEY).design;
+    assert.deepEqual(cardLook(floral, "navy"), { color: floral.color, email: floral.email, colourKey: null });
+  });
+
+  it("fills a front line from what the owner wrote, or its default (the event's name)", () => {
+    const [small, title] = getDesign("plain").design.front!.lines;
+    assert.equal(frontLineText(small, null, "Ada's Party"), "YOU ARE INVITED TO");
+    assert.equal(frontLineText(small, "  with love ", "Ada's Party"), "WITH LOVE");
+    assert.equal(frontLineText(title, "", "Ada's Party"), "Ada's Party");
+    assert.equal(frontLineText(title, "Our Big Day", "Ada's Party"), "Our Big Day");
+  });
+
+  it("prints the front's lines in the chosen colour, wrapping a long title and keeping it inside the frame", async () => {
+    const make = (extra: Record<string, string>) =>
+      createAccessCardPdf({
+        id: "x",
+        name: "Ada",
+        hostName: "Host",
+        status: "APPROVED",
+        tableNumber: 1,
+        checkInUrl: "https://example.test/check-in/SAMPLE-NOT-A-REAL-CODE",
+        designKey: "plain",
+        eventName: "Ada's Party",
+        ...extra,
+      });
+    const frontOf = async (pdf: Uint8Array) => {
+      const doc = await PDFDocument.load(pdf);
+      return { doc, drawn: drawnText(doc, doc.getPage(0)), stream: contentStreams(doc, doc.getPage(0)).join("\n") };
+    };
+    const plainCard = await frontOf(await make({}));
+    assert.deepEqual(plainCard.drawn.map((d) => d.text), ["YOU ARE INVITED TO", "Ada's Party", "PRESENT THIS CARD AT THE DOOR"]);
+    const navy = await frontOf(await make({ cardColourKey: "navy", cardLine2: "The Grand Celebration of the Eightieth Birthday of Our Mother" }));
+    assert.match(navy.stream, /0\.12\d* 0\.22\d* 0\.37\d* (rg|RG)/, "drawn in navy");
+    const titleRuns = navy.drawn.filter((d) => d.size > 10);
+    assert.equal(titleRuns.length, 2, "a long title takes two lines");
+    const box = navy.doc.getPage(0).getCropBox();
+    const metrics = fontkit.create(readFileSync(getDesign("plain").design.fontPath));
+    for (const run of navy.drawn) {
+      const width = (metrics.layout(run.text).glyphs.reduce((sum, g) => sum + g.advanceWidth, 0) / metrics.unitsPerEm) * run.size;
+      assert.ok(run.x >= box.x + 8 && run.x + width <= box.x + box.width - 8, `"${run.text}" stays inside the frame`);
     }
   });
 });
@@ -216,9 +299,15 @@ describe("making cards in different designs", () => {
 describe("every way of making a card uses the event's design", () => {
   it("passes the event's designKey when downloading, emailing and making a sample card", () => {
     const cards = readFileSync("lib/access-card.ts", "utf8");
-    assert.match(cards.slice(cards.indexOf("export async function createGuestAccessCard")), /designKey,\n\s+\}\);/, "download, all cards and resend");
-    assert.match(cards.slice(cards.indexOf("export async function sendAccessCard")), /designKey: event\.designKey/, "the emailed card");
-    assert.match(readFileSync("app/manage/[slug]/settings/sample-card/route.ts", "utf8"), /designKey: wanted \?\? access\.event\.designKey/);
+    const cardText = cards.slice(cards.indexOf("export function cardTextOf"));
+    for (const field of ["designKey", "cardLine1", "cardLine2", "cardColourKey", "venue", "colourOfTheDay"]) {
+      assert.match(cardText.slice(0, 400), new RegExp(`${field}: event\\.${field}`), `the card takes ${field} from its event`);
+    }
+    assert.match(cards.slice(cards.indexOf("export async function createGuestAccessCard")), /\.\.\.cardTextOf\(event\),\n\s+\}\);/, "download, all cards and resend");
+    assert.match(cards.slice(cards.indexOf("export async function sendAccessCard")), /\.\.\.cardTextOf\(event\)/, "the emailed card");
+    assert.match(cards.slice(cards.indexOf("export async function sendAccessCard")), /cardLook\(getDesign\(event\.designKey\)\.design, event\.cardColourKey\)\.email/, "the email's colours");
+    const sample = readFileSync("app/manage/[slug]/settings/sample-card/route.ts", "utf8");
+    assert.match(sample, /\.\.\.cardTextOf\(access\.event\),\n\s+designKey: wanted \?\? access\.event\.designKey/);
   });
 });
 

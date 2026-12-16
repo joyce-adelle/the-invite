@@ -15,13 +15,13 @@ export function ManageShell({
     <div className="flex flex-1 flex-col">
       <header className="border-b bg-card">
         <Container size="wide" className="flex h-14 items-center justify-between gap-4">
-          <span className="font-display text-xl font-semibold text-primary">
+          <span className="min-w-0 truncate font-display text-xl font-semibold text-primary">
             {eventName}
-            <span className="ml-2 font-sans text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            <span className="ml-2 hidden font-sans text-xs font-medium tracking-wide text-muted-foreground uppercase sm:inline">
               Manage
             </span>
           </span>
-          {actions}
+          <div className="shrink-0">{actions}</div>
         </Container>
       </header>
       <main className="flex-1 py-8">

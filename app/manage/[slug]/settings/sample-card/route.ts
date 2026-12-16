@@ -1,5 +1,5 @@
 import { isDesignKey } from "@/config/designs";
-import { createAccessCardPdf } from "@/lib/access-card";
+import { cardTextOf, createAccessCardPdf } from "@/lib/access-card";
 import { checkInUrl } from "@/lib/check-in/check-in";
 import { EVENT_ROLE } from "@/lib/roles";
 import { getEventAccess } from "@/lib/session";
@@ -30,8 +30,7 @@ export async function GET(request: Request, { params }: RouteContext<"/manage/[s
       tableNumber: 1,
       // Not a real code (a real one is 24 random characters), so scanning it finds nobody.
       checkInUrl: checkInUrl("SAMPLE-NOT-A-REAL-CODE"),
-      venue: access.event.venue,
-      colourOfTheDay: access.event.colourOfTheDay,
+      ...cardTextOf(access.event),
       designKey: wanted ?? access.event.designKey,
     });
   } catch (error) {

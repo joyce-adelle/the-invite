@@ -30,6 +30,9 @@ export const routes = {
     return event ? `/e/${encodeURIComponent(event)}/login${search}` : `/login${search}`;
   },
 
+  /** The platform Admin's own pages. */
+  adminHome: "/admin",
+
   // Managing an event: everything under /manage/<slug>.
   manageHome: "/manage",
   manage: (slug: string) => `/manage/${slug}`,
@@ -37,6 +40,7 @@ export const routes = {
   manageHosts: (slug: string) => `/manage/${slug}/hosts`,
   manageHost: (slug: string, hostId: string) => `/manage/${slug}/hosts/${enc(hostId)}`,
   manageAccounts: (slug: string) => `/manage/${slug}/accounts`,
+  manageSetup: (slug: string, step?: string) => `/manage/${slug}/setup${step ? `?step=${encodeURIComponent(step)}` : ""}`,
   manageSettings: (slug: string) => `/manage/${slug}/settings`,
   manageSampleCard: (slug: string, design?: string) =>
     `/manage/${slug}/settings/sample-card${design ? `?design=${encodeURIComponent(design)}` : ""}`,

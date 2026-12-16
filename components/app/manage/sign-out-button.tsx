@@ -26,9 +26,9 @@ export function SignOutButton({ name, event, showName = true }: { name: string; 
   return (
     <div className="flex items-center gap-3">
       {showName && <span className="hidden text-sm text-muted-foreground sm:inline">{name}</span>}
-      <Button variant="outline" size="sm" onClick={handleSignOut} disabled={pending}>
+      <Button variant="outline" size="sm" onClick={handleSignOut} disabled={pending} aria-label="Sign out">
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <LogOut aria-hidden />}
-        Sign out
+        <span className="hidden sm:inline">Sign out</span>
       </Button>
     </div>
   );

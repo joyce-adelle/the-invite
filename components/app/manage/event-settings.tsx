@@ -2,11 +2,12 @@ import Link from "next/link";
 import { ArrowLeft, FileDown } from "lucide-react";
 
 import { DesignChooser } from "@/components/app/manage/design-chooser";
+import { CardLookForm } from "@/components/app/manage/setup/card-look-form";
 import { EventDetailsForm } from "@/components/app/manage/event-details-form";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { DESIGNS, getDesign } from "@/config/designs";
+import { cardLook, DESIGNS, frontLineText, getDesign } from "@/config/designs";
 import { eventAllowsWrites } from "@/lib/event-access";
 import { EVENT_ROLE } from "@/lib/roles";
 import { routes } from "@/lib/routes";
@@ -81,6 +82,35 @@ export async function EventSettings({ params }: { params: PageProps<"/manage/[sl
             canWrite={eventAllowsWrites(event, user)}
           />
         </section>
+
+        {(() => {
+          const design = getDesign(event.designKey).design;
+          if (!design.front && !design.palette) return null;
+          return (
+            <section aria-labelledby="card-look" className="space-y-4 lg:col-start-1">
+              <h2 id="card-look" className="text-lg font-semibold">
+                Your card
+              </h2>
+              <CardLookForm
+                lines={(design.front?.lines ?? []).map((line) => ({
+                  key: line.key,
+                  label: line.label,
+                  max: line.max,
+                  placeholder: frontLineText({ ...line, uppercase: false }, null, event.name),
+                  uppercase: line.uppercase,
+                }))}
+                colours={(design.palette ?? []).map(({ key, name, color }) => ({ key, name, color }))}
+                fixedWords={(design.front?.fixed ?? []).map((f) => f.text)}
+                initial={{
+                  cardLine1: event.cardLine1 ?? "",
+                  cardLine2: event.cardLine2 ?? "",
+                  cardColourKey: cardLook(design, event.cardColourKey).colourKey ?? "",
+                }}
+                canWrite={eventAllowsWrites(event, user)}
+              />
+            </section>
+          );
+        })()}
 
         <section aria-labelledby="fixed" className="space-y-4 lg:col-start-2 lg:row-start-1">
           <h2 id="fixed" className="text-lg font-semibold">

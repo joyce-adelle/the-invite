@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CalendarCheck, PencilLine } from "lucide-react";
 
 import type { ClientEvent } from "@/lib/client-event";
@@ -8,7 +9,16 @@ import type { ClientEvent } from "@/lib/client-event";
  * everyone, and a draft is being set up where guests can't see it yet. Nothing
  * for a live event.
  */
-export function EventStatusNotice({ status, canWrite }: { status: ClientEvent["status"]; canWrite: boolean }) {
+export function EventStatusNotice({
+  status,
+  canWrite,
+  owner,
+}: {
+  status: ClientEvent["status"];
+  canWrite: boolean;
+  /** For the event's owner: where to carry on setting up, and where the request to publish stands. */
+  owner?: { setupHref: string; waiting: boolean; note: string | null };
+}) {
   if (status === "PUBLISHED") return null;
   const ended = status === "ARCHIVED";
   const Icon = ended ? CalendarCheck : PencilLine;
@@ -20,6 +30,18 @@ export function EventStatusNotice({ status, canWrite }: { status: ClientEvent["s
           <>
             <span className="font-medium">This event has ended.</span> Everything here is read-only: you can look at guests, cards and
             progress, but nothing can be changed.
+          </>
+        ) : owner ? (
+          <>
+            <span className="font-medium">
+              {owner.waiting ? "Waiting for approval." : owner.note ? "Not published yet." : "This event is a draft."}
+            </span>{" "}
+            {owner.waiting
+              ? "Guests can see it once we've had a look and published it."
+              : owner.note ?? "Guests can't see it yet."}{" "}
+            <Link href={owner.setupHref} className="font-medium text-primary underline underline-offset-2">
+              {owner.waiting ? "See your setup" : "Carry on setting up"}
+            </Link>
           </>
         ) : canWrite ? (
           <>

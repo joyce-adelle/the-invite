@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { Check, FileDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -24,6 +25,7 @@ export function DesignChooser({
   canWrite: boolean;
 }) {
   const { slug } = useEvent();
+  const router = useRouter();
   const [saved, setSaved] = useState(current);
   const [chosen, setChosen] = useState(current);
   const [pending, startTransition] = useTransition();
@@ -38,6 +40,8 @@ export function DesignChooser({
         }
         setSaved(chosen);
         toast.success(result.message);
+        // What the card offers (its words and colours) depends on the design.
+        router.refresh();
       } catch {
         toast.error("We couldn't reach the server. Check your connection and try again.", { duration: 8000 });
       }

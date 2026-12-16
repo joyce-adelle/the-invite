@@ -38,18 +38,53 @@ There is no person-level organiser account. **Signing up is creating an event**:
 - Letters like ß, æ, œ, ø, ı, ł become ss, ae, oe, o, i, l in addresses.
 - Left for 5b: whether publishing (or turning email on) should wait for a verified owner email or the Admin's approval, since neither the list nor the contact email is verified; and whether to reserve event #1's address against lookalikes (`iya-opeke-80-2`).
 
-## 5b. The create-event wizard
+## 5b. Setting up the event, and asking to publish
 
-The steps after sign-up, for the new event's owner, on the event's own pages. The event is already a draft, so a half-finished wizard is resumed by signing in. Steps:
+**Decided (2026-12-17):** publishing needs the platform Admin's approval, given in the Admin console (whose first page this is); event #1's address is not protected from lookalikes.
 
-1. **Basics**: already done at sign-up (the name, and the address from it); the time zone.
-2. **The day**: venue and colour of the day (as in settings).
-3. **Design**: the library, as in settings, with pictures.
-4. **Make it yours**: the design's page-1 lines and its colour palette. A design says what can be changed; **classic floral changes nothing** (its artwork is event #1's and stays exactly as it is). Plain gets a headline and a second line on page 1, and a palette of approved colours; the card text and the card email follow the colour.
-5. **Tables**: how many tables and seats per table (the guest numbers).
-6. **Review and publish**: a sample card with their real details, then **Publish**.
+### The wizard
 
-What it needs: an owner may publish (draft to live); the draft is already writable by its staff (5a). New event fields for the page-1 lines and the colour (`cardLine1`, `cardLine2`, `cardColourKey`), checked against the design's own limits and palette. The wizard reuses `createEvent` and the existing settings actions.
+`/manage/<address>/setup`, for the event's owner (and the Admin). After signing up, "Go to your event" lands here; a draft's dashboard links back to it until it is published. One step at a time (`?step=`), each saved as you go, with Back and Next:
+
+1. **Details**: name, venue, colour of the day, time zone (the settings form).
+2. **Design**: the library, with pictures (the settings chooser).
+3. **Make it yours**: what the chosen design lets you change. Classic floral changes nothing (it is event #1's artwork). Plain has two lines on the front of the card (a small line and a large title, which start as "You are invited to" and the event's name) and a palette of colours; the card's text, its frame and the card email follow the colour. As built, the picture beside the form is an HTML guide to the front (the server can't draw a PDF as an image); "Download a sample card" gives the real one.
+4. **Tables**: how many tables and seats each (the Hosts page's setting).
+5. **Review and ask to publish**: a sample card with everything above, a checklist, and **Ask to publish**. While waiting it says so (the owner can still change things, or withdraw the request).
+
+### What a design can offer
+
+A design may declare, in its config:
+
+- `front`: lines drawn on page 1 (each with a label, a length limit, a default, and where and how large it goes), so its template's page 1 has room for them;
+- `palette`: named colours, each with the card's text colour and an email theme. The first is the default;
+- `frame`: a border drawn in the chosen colour on both pages (so a colour change recolours it).
+
+Classic floral declares none of these, so it prints exactly as before. New event fields: `cardLine1`, `cardLine2` (empty means the default), `cardColourKey` (an unknown key means the design's first colour). Each is checked against the event's design when saved, and the card falls back safely when the design changes.
+
+### Approval
+
+- New event fields: `publishRequestedAt` and `publishNote` (why it was declined, shown to the owner).
+- **Ask to publish** (owner, draft only) sets the time; **Withdraw** clears it.
+- `/admin` (platform Admin only; anyone else gets "not found"): the events waiting, oldest first, with owner's username and contact email, a link to look at the event, a sample card, and **Approve** (the event goes live) or **Decline** with a note (it stays a draft; the owner sees the note and can ask again). The old `/admin` → `/manage` redirect goes; old `/admin/<event>/…` links still redirect.
+- Turning email to guests on stays the Admin's (stage 6 makes it something owners buy).
+
+### As built
+
+- `cardLook` and `frontLineText` in `config/designs.ts`; Plain's palette is forest green, navy, burgundy and charcoal, each with an email theme; the design tests check every colour's contrast.
+- `parseCardLook` (`lib/validation/card-look.ts`) checks the owner's words and colour against the event's design; `updateEventLookAction`, `requestPublishAction` (with `withdraw`) in `lib/actions/event-settings.ts`; `approvePublishAction` and `declinePublishAction` in `lib/actions/admin.ts` (platform Admin only, event id must be a UUID).
+- The setup page's Publish step has a short checklist (a venue; at least one host) that guides but doesn't block asking.
+- `/admin` lists the waiting events; the event picker links to it for the Admin.
+- The manage header no longer overflows a phone screen (the event name is cut short and "Sign out" becomes an icon).
+
+### Order of work (micro-commits)
+
+1. Schema and migration for the five fields.
+2. Designs: `front`, `palette`, `frame`; Plain's template becomes plain paper; the card and email follow; the design tests cover every colour.
+3. Data and actions: the card look, asking to publish and withdrawing, approving and declining.
+4. The wizard pages.
+5. The Admin page.
+6. Tests, the browser as owner, Admin, manager and signed out, docs.
 
 ## 5c. The landing page and the organiser's event list
 

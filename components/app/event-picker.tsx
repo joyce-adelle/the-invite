@@ -71,6 +71,13 @@ export async function EventPicker({ area }: { area: "manage" | "door" }) {
           ))}
         </ul>
       )}
+      {platformAdmin && area === "manage" && (
+        <p className="text-center text-sm">
+          <Link href={routes.adminHome} className="font-medium text-primary underline underline-offset-2">
+            Events waiting to be published
+          </Link>
+        </p>
+      )}
       <div className="flex justify-center">
         <SignOutButton name={name} />
       </div>
