@@ -231,8 +231,13 @@ model User {
   /// never by the user.
   role             String            @default("user")
   /// Set on staff accounts made inside an event: they belong to it alone, and only its
-  /// owners and managers manage them. Null for platform accounts and (from stage 5) organisers.
+  /// owners and managers manage them; an event's owner, made when they signed up, is one too.
+  /// Null for platform accounts.
   ownerEventId     String?           @map("owner_event_id") @db.Uuid
+  /// A real address to reach the person, given by an event's owner when they signed up. Not used to
+  /// sign in (`email` is a placeholder for staff accounts), and the same address may be on several
+  /// events' owners. Not verified yet. Empty for everyone else.
+  contactEmail     String?           @map("contact_email")
   ownerEvent       Event?            @relation("StaffOfEvent", fields: [ownerEventId], references: [id], onDelete: Restrict)
   memberships      EventMember[]
   /// A disabled account: it can't sign in, and its sessions were deleted when it was disabled.

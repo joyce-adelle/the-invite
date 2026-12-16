@@ -17,12 +17,17 @@ import { isEventSlug } from "@/lib/validation/event";
  */
 export async function LoginGate({
   searchParams,
+  eventParams,
 }: {
   searchParams: PageProps<"/login">["searchParams"];
+  /** On an event's own sign-in page (/e/<address>/login): the event is fixed, and its field hidden. */
+  eventParams?: Promise<{ slug: string }>;
 }) {
   const params = await searchParams;
   const next = safeReturnPath(params.next);
-  const slug = isEventSlug(params.event) ? params.event : undefined;
+  const fixed = eventParams ? (await eventParams).slug : undefined;
+  const wanted = fixed ?? params.event;
+  const slug = isEventSlug(wanted) ? wanted : undefined;
 
   // Already signed in: on to where they were going, unless the form is what they need (lib/login-redirect.ts).
   const signedIn = (await getCurrentSession()) !== null;
@@ -37,7 +42,7 @@ export async function LoginGate({
     <>
       <PageHeader variant="public" eyebrow="Staff sign in" title={name} />
       <div className="mt-10 rounded-2xl border border-border bg-card/60 p-6 shadow-sm sm:p-8">
-        <LoginForm next={next ?? undefined} event={slug} />
+        <LoginForm next={next ?? undefined} event={slug} fixedEvent={Boolean(fixed && slug)} />
       </div>
     </>
   );

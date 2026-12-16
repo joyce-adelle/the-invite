@@ -45,6 +45,43 @@ export function isEventSlug(value: unknown): value is string {
   );
 }
 
+/** Letters that don't come apart into a plain letter and a mark. */
+const LETTERS: Record<string, string> = { ß: "ss", æ: "ae", œ: "oe", ø: "o", ı: "i", đ: "d", ð: "d", ł: "l", þ: "th", ħ: "h" };
+
+/** Room left after a "-2" … "-99" added to make an address unique. */
+const SLUG_BASE_MAX = EVENT_SLUG_MAX - 3;
+
+/**
+ * The address an event gets from its name ("Ada & Tunde's Wedding" →
+ * "ada-tundes-wedding"): accents and marks dropped (Ọlá → ola), anything else
+ * that isn't a letter or digit becomes a hyphen, and a long name is cut at a
+ * word. A name with nothing usable becomes "my-event", and a reserved word gets
+ * "my-" in front ("my-login"). Never changes once the event exists.
+ */
+export function slugFromName(name: string): string {
+  const words = Array.from(name.toLowerCase(), (char) => LETTERS[char] ?? char)
+    .join("")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  let slug = words;
+  if (slug.length > SLUG_BASE_MAX) {
+    slug = slug.slice(0, SLUG_BASE_MAX);
+    const cut = slug.lastIndexOf("-");
+    slug = (cut > 10 ? slug.slice(0, cut) : slug).replace(/-+$/, "");
+  }
+  if (!slug) return "my-event";
+  return isReservedEventSlug(slug) ? `my-${slug}` : slug;
+}
+
+/** The address to try for the n-th event with this name: the name's own, then "-2", "-3"… */
+export function nthSlug(base: string, n: number): string {
+  return n <= 1 ? base : `${base}-${n}`;
+}
+
 // --- An event's details, as an owner edits them ---
 
 export const EVENT_NAME_MAX = 80;
@@ -55,7 +92,7 @@ export const EVENT_COLOUR_MAX = 60;
 const UNWANTED = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 
 /** One line of plain text: composed form, no control characters, single spaces, no outer whitespace. */
-function oneLine(value: string): string {
+export function oneLine(value: string): string {
   return value.normalize("NFC").replace(UNWANTED, " ").replace(/\s+/g, " ").trim();
 }
 

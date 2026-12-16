@@ -188,7 +188,7 @@ describe("who may use the owner and manager endpoints", { skip: !isLocal && "DAT
           assert.equal(await sentTo(() => act("manager")), `/manage/${slug}`, `manager on ${key}`);
           assert.equal(await sentTo(() => act("door")), `/check-in/event/${slug}`, `door on ${key}`);
           assert.equal(await sentTo(() => act("stranger")), "not-found", `stranger on ${key}`);
-          assert.match(await sentTo(() => act("signedOut")), new RegExp(`^/login\\?event=${slug}`), `signed out on ${key}`);
+          assert.equal(await sentTo(() => act("signedOut")), `/e/${slug}/login`, `signed out on ${key}: the event's own sign-in page`);
         }
         assert.deepEqual([await nameOf(key), await designOf(key)], [name, design], `${key} is unchanged`);
       }
@@ -211,17 +211,13 @@ describe("who may use the owner and manager endpoints", { skip: !isLocal && "DAT
       assert.equal(await designOf("live"), "plain");
     });
 
-    it("keeps a draft for the platform Admin, and an ended event for nobody, saying why", async () => {
-      const draft = events.draft;
-      for (const result of [await details$("owner", "draft", "Draft by owner"), await design$("owner", "draft", "plain")]) {
-        assert.deepEqual(result, { ok: false, message: eventNotEditableReason(draft) });
-      }
-      assert.notEqual(await nameOf("draft"), "Draft by owner");
-      assert.equal(await designOf("draft"), DEFAULT_DESIGN_KEY);
-      assert.equal((await details$("platform", "draft", "Draft by Admin")).ok, true, "the Admin can");
-      assert.equal(await nameOf("draft"), "Draft by Admin");
-      assert.equal((await design$("platform", "draft", "plain")).ok, true);
+    it("lets a draft be set up by its owner and the platform Admin, and an ended event by nobody, saying why", async () => {
+      assert.equal((await details$("owner", "draft", "Draft by owner")).ok, true, "the owner sets up their draft");
+      assert.equal(await nameOf("draft"), "Draft by owner");
+      assert.equal((await design$("owner", "draft", "plain")).ok, true);
       assert.equal(await designOf("draft"), "plain");
+      assert.equal((await details$("platform", "draft", "Draft by Admin")).ok, true, "the Admin can too");
+      assert.equal(await nameOf("draft"), "Draft by Admin");
 
       for (const who of ["owner", "platform"] as const) {
         assert.deepEqual(await details$(who, "ended", "Too late"), { ok: false, message: eventNotEditableReason(events.ended) }, who);
@@ -229,6 +225,7 @@ describe("who may use the owner and manager endpoints", { skip: !isLocal && "DAT
       }
       assert.notEqual(await nameOf("ended"), "Too late");
       assert.equal(await designOf("ended"), DEFAULT_DESIGN_KEY);
+      assert.match(eventNotEditableReason(events.ended), /has ended/);
     });
   });
 

@@ -93,7 +93,7 @@ describe("the pages after a request", () => {
     assert.match(read("components/app/invitation/result-page.tsx"), /<BackLink href=\{routes\.event\(slug\)\}>Back<\/BackLink>/);
     assert.doesNotMatch(read("components/app/invitation/request-confirmation.tsx"), /Back to the start/);
     for (const page of ["received", "help"]) {
-      assert.match(read(`app/e/[slug]/invite/[hostSlug]/${page}/page.tsx`), /<ResultPage params=\{params\}>/);
+      assert.match(read(`app/e/[slug]/(guest)/invite/[hostSlug]/${page}/page.tsx`), /<ResultPage params=\{params\}>/);
     }
   });
 

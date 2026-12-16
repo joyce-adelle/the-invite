@@ -89,7 +89,7 @@ The words are used the same way in the app, the code and these docs:
 | Word | Who | Where they work |
 |---|---|---|
 | **Admin** | The platform's own people: you, and anyone you make one. Sees every event and can do anything in any of them. Stored as `users.role = super_admin`. | `/admin` (reserved for the platform's own area, built later). Until then they use `/manage` like anyone else |
-| **Owner** | The person the event belongs to. Everything a manager can do, plus hosts, tables and the event's managers. | `/manage/<address>` |
+| **Owner** | The person the event belongs to: whoever signed up and so created it (or was made owner by the Admin). Everything a manager can do, plus hosts, tables and the event's managers. | `/manage/<address>` |
 | **Manager** | Runs one event day to day: guests, cards, help requests, check-in users. Made by an owner. | `/manage/<address>` |
 | **Check-in** | Door staff: look up a scanned guest and confirm entry, nothing else. | `/check-in/event/<address>` |
 | **Host** | Not a person with an account: a group of guests (a family, a friend group) with its own tables and link. | `/e/<address>/invite/<host>` |
@@ -123,6 +123,12 @@ npm run event:status -- adas-40th published      # or draft / archived
 ```
 
 `event:create` makes a draft with its tables, and with `--owner` its first owner (password from `OWNER_PASSWORD`, or a random one shown once). Event #1's old addresses (`/invite/…`, `/admin/hosts`, `/check-in/printed`…) redirect to `iya-opeke-80` for now, and old `/admin/<address>/…` links and `/admin/login` redirect to `/manage/…` and `/login` ([next.config.ts](next.config.ts)).
+
+### Signing up and signing in
+
+Every account belongs to one event. **Signing up is creating an event** (`/signup`): the event's name, a username, an email and a password make a draft event and its owner, and sign them in. The event's address comes from its name (`slugFromName` in [lib/validation/event.ts](lib/validation/event.ts): "Ada & Tunde's Wedding" → `ada-tundes-wedding`, then `-2`… if taken); nobody types it. The email is kept as a contact address (`users.contact_email`), not for signing in, so the same person can own several events. During the beta only the made-up test addresses in [config/organisers.ts](config/organisers.ts) and any in `ORGANISER_SIGNUP_EMAILS` (comma-separated, on the server: **this repository is public, so real testers' emails never go in the code**) may sign up, with no email check, at most 5 an hour per email. Sign-up is open only when `NODE_ENV` is `development` or `test`, or with `ALLOW_TEST_ORGANISER_SIGNUP=true`.
+
+Each event has its **own sign-in page, `/e/<address>/login`**, where staff give only their username and password. Owners are shown it (with a Copy button) after signing up, and on the Accounts page to send to staff. `/login` still works for Admins and anyone without the link. A forgotten owner password is reset by an Admin for now; owners reset their staff's on the Accounts page.
 
 ## Help requests
 

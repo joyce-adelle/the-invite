@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, Crown, ShieldCheck, Users } from "lucide-react";
 
+import { CopyField } from "@/components/common/copy-field";
 import { AccountActions } from "@/components/app/manage/account-actions";
 import { AddAccountButton } from "@/components/app/manage/add-account-button";
 import { DateCell } from "@/components/app/manage/date-cell";
@@ -42,11 +43,14 @@ export async function StaffAccounts({ params }: { params: PageProps<"/manage/[sl
         }
       />
 
-      <p className="-mt-6 text-sm text-muted-foreground">
-        Staff sign in at{" "}
-        <code className="rounded bg-muted px-1.5 py-0.5 text-foreground">{routes.login({ event: event.slug })}</code> with their
-        username and password. Their event is <span className="font-medium text-foreground">{event.slug}</span>.
-      </p>
+      <div className="-mt-4 max-w-2xl">
+        <CopyField
+          id="staff-signin-link"
+          label="Sign-in link"
+          path={routes.login({ event: event.slug })}
+          hint="Everyone here signs in at this link with their username and password. Send it to each new account."
+        />
+      </div>
 
       <AccountsSection
         title="Managers"

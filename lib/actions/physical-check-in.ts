@@ -12,7 +12,7 @@ import {
   type RecordResult,
   type UndoResult,
 } from "@/lib/data/physical-check-in";
-import { eventAllowsWrites, eventNotEditableReason, type EventAccess } from "@/lib/event-access";
+import { doorOpen, eventNotEditableReason, type EventAccess } from "@/lib/event-access";
 import { EVENT_ROLE } from "@/lib/roles";
 import { routes } from "@/lib/routes";
 import { isEventSlug } from "@/lib/validation/event";
@@ -35,7 +35,7 @@ const GENERIC_ERROR = "We couldn't record that. Nothing was saved, so please try
 async function whoAsks(slug: unknown, write: boolean): Promise<{ access: EventAccess } | { failure: Failure }> {
   const access = isEventSlug(slug) ? await getEventAccess(slug, EVENT_ROLE.CHECK_IN) : null;
   if (!access) return { failure: { outcome: "unauthorized" } };
-  if (write && !eventAllowsWrites(access.event, access.user)) {
+  if (write && !doorOpen(access.event, access.user)) {
     return { failure: { outcome: "error", message: eventNotEditableReason(access.event) } };
   }
   return { access };

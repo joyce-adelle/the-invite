@@ -25,9 +25,10 @@ const REMEMBERED_EVENT = "the-invite:staff-event";
  * one, sign-in goes to the dashboard, which sends a check-in account on to its
  * own check-in page. `event` is the address (slug) from the sign-in link, if
  * it had one: an event's staff sign in with it ("<event>:<name>"), and the
- * platform's own admin leaves it empty.
+ * platform's own admin leaves it empty. On an event's own sign-in page
+ * (`fixedEvent`) the event is set and its field is hidden.
  */
-export function LoginForm({ next, event }: { next?: string; event?: string }) {
+export function LoginForm({ next, event, fixedEvent = false }: { next?: string; event?: string; fixedEvent?: boolean }) {
   const eventInput = useRef<HTMLInputElement>(null);
   // Not in the link: fall back to what this device used last time.
   useEffect(() => {
@@ -102,27 +103,31 @@ export function LoginForm({ next, event }: { next?: string; event?: string }) {
         </p>
       )}
 
-      <Field
-        id="event"
-        label="Event"
-        hint="Your event's address, like iya-opeke-80. Leave it empty only if you are an Admin."
-        input={
-          <Input
-            ref={eventInput}
-            id="event"
-            name="event"
-            type="text"
-            defaultValue={event}
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-describedby="event-hint"
-            disabled={pending}
-            className="h-11 bg-card px-3.5"
-          />
-        }
-      />
+      {fixedEvent ? (
+        <input ref={eventInput} type="hidden" name="event" value={event} readOnly />
+      ) : (
+        <Field
+          id="event"
+          label="Event"
+          hint="Your event's address, like iya-opeke-80. Leave it empty only if you are an Admin."
+          input={
+            <Input
+              ref={eventInput}
+              id="event"
+              name="event"
+              type="text"
+              defaultValue={event}
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-describedby="event-hint"
+              disabled={pending}
+              className="h-11 bg-card px-3.5"
+            />
+          }
+        />
+      )}
 
       <Field
         id="username"
@@ -136,7 +141,7 @@ export function LoginForm({ next, event }: { next?: string; event?: string }) {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            autoFocus={Boolean(event)}
+            autoFocus={Boolean(event) || fixedEvent}
             required
             disabled={pending}
             className="h-11 bg-card px-3.5"

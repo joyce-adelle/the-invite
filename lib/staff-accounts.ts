@@ -22,8 +22,8 @@ import { parseNewAccount, parsePassword, staffUsername, type NewAccountInput } f
 //   - an owner (or a platform super admin) can create, disable, re-enable or
 //     reset the event's managers and check-in accounts;
 //   - a manager can do the same to check-in accounts only;
-//   - nobody can change an owner or their own account here (an owner is made by
-//     a platform super admin).
+//   - nobody can change an owner or their own account here (an owner is made when they
+//     sign up and create the event, or by a platform super admin).
 // Every function takes the request's headers and the event, and works out from
 // the verified session what the caller may do in that event before anything
 // else. An account of another event is "not found", whoever asks.

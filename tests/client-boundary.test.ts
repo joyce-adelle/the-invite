@@ -53,3 +53,24 @@ describe("the client boundary", () => {
     assert.doesNotMatch(code, /["']use client["']|server-only|prisma/);
   });
 });
+
+// A "use server" file may only export async functions (and types, which vanish).
+// Exporting anything else, such as a message constant, breaks the whole module
+// in Next.js ("Only async functions are allowed to be exported"), which only the
+// running app shows.
+describe("server action files", () => {
+  const isServer = (file: string) => /^\s*(\/\/.*\n|\/\*[\s\S]*?\*\/\s*)*["']use server["']/.test(source.get(file) ?? "");
+  const serverFiles = files.filter(isServer);
+
+  it("finds them", () => {
+    assert.ok(serverFiles.includes(path.join("lib", "actions", "sign-up.ts")));
+  });
+
+  it("export nothing but async functions and types", () => {
+    for (const file of serverFiles) {
+      for (const [line] of (source.get(file) ?? "").matchAll(/^export .*$/gm)) {
+        assert.match(line, /^export (async function |type |interface )/, `${file}: ${line}`);
+      }
+    }
+  });
+});

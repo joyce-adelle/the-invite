@@ -15,13 +15,19 @@ export const routes = {
   invite: (slug: string, hostSlug: string, page?: "received" | "help") =>
     `/e/${slug}/invite/${hostSlug}${page ? `/${page}` : ""}`,
 
-  /** Staff sign-in. `event` fills in the event field; `next` is where to go after (a check-in address only). */
+  /** Signing up: making an event and its owner account (the beta's test list, config/organisers.ts). */
+  signUp: "/signup",
+
+  /**
+   * Sign-in. With an event, its own sign-in page (/e/<address>/login), where
+   * nobody types the address; without, the general one (Admins, or someone
+   * who doesn't know which event). `next` is where to go after (a check-in address only).
+   */
   login: ({ event, next }: { event?: string; next?: string } = {}) => {
     const query = new URLSearchParams();
-    if (event) query.set("event", event);
     if (next) query.set("next", next);
-    const search = query.toString();
-    return search ? `/login?${search}` : "/login";
+    const search = query.toString() ? `?${query.toString()}` : "";
+    return event ? `/e/${encodeURIComponent(event)}/login${search}` : `/login${search}`;
   },
 
   // Managing an event: everything under /manage/<slug>.

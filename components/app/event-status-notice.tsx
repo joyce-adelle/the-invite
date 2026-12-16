@@ -5,8 +5,8 @@ import type { ClientEvent } from "@/lib/client-event";
 /**
  * A line at the top of an event's manage and door pages when it isn't live, so
  * nothing looks changeable and then fails: an ended event is read-only for
- * everyone, and a draft can't be changed (or seen by guests) until it is
- * published. Nothing for a live event.
+ * everyone, and a draft is being set up where guests can't see it yet. Nothing
+ * for a live event.
  */
 export function EventStatusNotice({ status, canWrite }: { status: ClientEvent["status"]; canWrite: boolean }) {
   if (status === "PUBLISHED") return null;
@@ -23,8 +23,8 @@ export function EventStatusNotice({ status, canWrite }: { status: ClientEvent["s
           </>
         ) : canWrite ? (
           <>
-            <span className="font-medium">This event is a draft.</span> Guests can&apos;t see it yet. You can set it up as the platform
-            Admin; managers can&apos;t change anything until it is published.
+            <span className="font-medium">This event is a draft.</span> Guests can&apos;t see it yet: set it up here, and it opens to them
+            when it is published.
           </>
         ) : (
           <>

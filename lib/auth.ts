@@ -29,7 +29,8 @@ import { PLATFORM_ROLE } from "@/lib/roles";
 //
 // A staff account's username is "<event slug>:<name>", so two events can each
 // have a "door1"; platform accounts have a plain one.
-// Sign-up is disabled. Sessions live in the database, so signing out, or an
+// Better Auth's own sign-up is disabled: signing up makes an event and its owner
+// (lib/sign-up.ts), with the rows written by the app. Sessions live in the database, so signing out, or an
 // account being disabled (`banned`, which also deletes its sessions), ends them
 // at once.
 

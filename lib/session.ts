@@ -69,7 +69,7 @@ export async function requireEventRole(slug: string, min: EventRole): Promise<Ev
 /**
  * For server actions that change the event: `requireEventRole`, and then the
  * event itself must be one that can be changed (an ended event is read-only,
- * even for its owner, and a draft can't be changed until it is published). The
+ * even for its owner; a draft is set up by its own staff). The
  * refusal is a message to show, not a redirect.
  */
 export async function requireEventWrite(

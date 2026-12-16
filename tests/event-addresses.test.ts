@@ -2,6 +2,7 @@ import "./no-email"; // first: nothing here may send real email
 import "dotenv/config";
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, describe, it, mock } from "node:test";
 
 import { submitSupportRequest } from "@/lib/actions/support";
@@ -15,7 +16,7 @@ import {
 } from "@/lib/data/events";
 import { createGuest, getGuest } from "@/lib/data/guests";
 import { isGuestError } from "@/lib/data/errors";
-import { eventAllowsWrites, eventNotEditableReason } from "@/lib/event-access";
+import { doorOpen, eventAllowsWrites, eventNotEditableReason } from "@/lib/event-access";
 import { parseStatus } from "@/lib/event-status";
 import { handleInvitationRequest } from "@/lib/invitation-request";
 import { approveInvitation, moveInvitationTable, resendAccessCard } from "@/lib/invitations";
@@ -157,7 +158,10 @@ describe("event addresses and status", { skip: !isLocal && "DATABASE_URL is not 
       assert.equal(routes.checkIn("ada"), "/check-in/event/ada");
       assert.equal(routes.checkInPrinted("ada"), "/check-in/event/ada/printed");
       assert.equal(routes.login(), "/login");
-      assert.equal(routes.login({ event: "ada", next: "/check-in/x" }), "/login?event=ada&next=%2Fcheck-in%2Fx");
+      assert.equal(routes.login({ event: "ada" }), "/e/ada/login", "an event's own sign-in page");
+      assert.equal(routes.login({ event: "ada", next: "/check-in/x" }), "/e/ada/login?next=%2Fcheck-in%2Fx");
+      assert.equal(routes.login({ next: "/check-in/x" }), "/login?next=%2Fcheck-in%2Fx");
+      assert.equal(routes.login({ event: "a/../b" }), "/e/a%2F..%2Fb/login", "an odd address can't change the path");
     });
   });
 
@@ -218,15 +222,29 @@ describe("event addresses and status", { skip: !isLocal && "DATABASE_URL is not 
   });
 
   describe("status", () => {
-    it("can change only while live, or while a draft for the platform's own super admin", () => {
+    it("can change while being set up (a draft) or live, never once ended, and never by a disabled account", () => {
       const user = { role: "user" as const };
       const platform = { role: "super_admin" as const };
       assert.equal(eventAllowsWrites({ status: "PUBLISHED" }, user), true);
+      assert.equal(eventAllowsWrites({ status: "DRAFT" }, user), true, "its owner sets up a draft");
+      assert.equal(eventAllowsWrites({ status: "DRAFT" }, platform), true);
       assert.equal(eventAllowsWrites({ status: "ARCHIVED" }, user), false);
       assert.equal(eventAllowsWrites({ status: "ARCHIVED" }, platform), false, "an ended event is read-only for everyone");
-      assert.equal(eventAllowsWrites({ status: "DRAFT" }, user), false);
-      assert.equal(eventAllowsWrites({ status: "DRAFT" }, platform), true);
       assert.equal(eventAllowsWrites({ status: "DRAFT" }, { role: "super_admin", banned: true }), false);
+      assert.equal(eventAllowsWrites({ status: "PUBLISHED" }, { role: "user", banned: true }), false);
+    });
+
+    it("opens the door only for a live event: a draft has no door yet, an ended one is closed", () => {
+      const door = { role: "user" as const };
+      assert.equal(doorOpen({ status: "PUBLISHED" }, door), true);
+      assert.equal(doorOpen({ status: "DRAFT" }, door), false);
+      assert.equal(doorOpen({ status: "ARCHIVED" }, door), false);
+      assert.equal(doorOpen({ status: "PUBLISHED" }, { role: "user", banned: true }), false);
+      for (const file of ["lib/actions/check-in.ts", "lib/actions/physical-check-in.ts"]) {
+        const source = readFileSync(file, "utf8");
+        assert.match(source, /!doorOpen\(access\.event, access\.user\)/, `${file} asks whether the door is open`);
+        assert.doesNotMatch(source, /eventAllowsWrites/, `${file} uses nothing weaker`);
+      }
     });
 
     it("says WHY a change is refused: an ended event has ended, a draft isn't open yet", () => {

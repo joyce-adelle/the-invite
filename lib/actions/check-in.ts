@@ -3,7 +3,7 @@
 import type { CheckInActionResult } from "@/types/check-in";
 import { checkInGuest } from "@/lib/data/check-in";
 import { getEventOfCheckInToken } from "@/lib/data/events";
-import { eventAllowsWrites, eventNotEditableReason } from "@/lib/event-access";
+import { doorOpen, eventNotEditableReason } from "@/lib/event-access";
 import { getAccessIn } from "@/lib/session";
 import { isCheckInToken } from "@/lib/check-in/check-in-path";
 import { EVENT_ROLE } from "@/lib/roles";
@@ -28,7 +28,7 @@ export async function confirmCheckInAction(token: string): Promise<CheckInAction
   const event = await getEventOfCheckInToken(token);
   const access = event ? await getAccessIn(event, EVENT_ROLE.CHECK_IN) : null;
   if (!access) return { outcome: "unauthorized" };
-  if (!eventAllowsWrites(access.event, access.user)) return { outcome: "error", message: eventNotEditableReason(access.event) };
+  if (!doorOpen(access.event, access.user)) return { outcome: "error", message: eventNotEditableReason(access.event) };
 
   try {
     const result = await checkInGuest(access.event.id, token, access.user.id);

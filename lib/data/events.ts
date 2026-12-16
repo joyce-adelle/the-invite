@@ -114,18 +114,28 @@ export async function createEvent(input: NewEvent): Promise<Event> {
   if (await prisma.event.findUnique({ where: { slug: input.slug }, select: { id: true } })) {
     throw new Error(`There's already an event at "${input.slug}".`);
   }
-  return prisma.$transaction(async (tx) => {
-    const event = await tx.event.create({ data: { ...input, name: input.name.trim() } });
-    await tx.table.createMany({
-      data: Array.from({ length: input.maxTables }, (_, i) => ({
-        eventId: event.id,
-        number: i + 1,
-        capacity: input.seatsPerTable,
-      })),
-    });
-    return event;
-  });
+  return prisma.$transaction((tx) => insertEvent(tx, input));
 }
+
+/**
+ * Writes a new event and its tables inside the caller's transaction, after the
+ * caller has checked the input (`checkNewEventInput`). The database still refuses
+ * a taken or reserved address.
+ */
+export async function insertEvent(tx: Prisma.TransactionClient, input: NewEvent): Promise<Event> {
+  const event = await tx.event.create({ data: { ...input, name: input.name.trim() } });
+  await tx.table.createMany({
+    data: Array.from({ length: input.maxTables }, (_, i) => ({
+      eventId: event.id,
+      number: i + 1,
+      capacity: input.seatsPerTable,
+    })),
+  });
+  return event;
+}
+
+/** What's wrong with a new event's details, or null. */
+export const checkNewEventInput = (input: NewEvent): string | null => checkNewEvent(input);
 
 /**
  * Changes an event's status: publish a draft, end a live event, or bring an

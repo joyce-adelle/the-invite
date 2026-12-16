@@ -38,12 +38,22 @@ export function eventNotEditableReason(event: Pick<Event, "status">): string {
 }
 
 /**
- * Whether the event can be changed by this person: while it is live
- * (PUBLISHED). An ended event is read-only for everyone, and a draft only the
- * platform super admin can change, until organisers can publish.
+ * Whether the event can be changed: while it is a draft being set up, or live.
+ * An ended event is read-only for everyone. Who may change what is the role's
+ * business (the caller asks for one); this is only about the event, and that a
+ * disabled account changes nothing.
  */
 export function eventAllowsWrites(event: Pick<Event, "status">, user: AccessUser): boolean {
-  return event.status === "PUBLISHED" || (event.status === "DRAFT" && isPlatformSuperAdmin(user));
+  return event.status !== "ARCHIVED" && user.banned !== true;
+}
+
+/**
+ * Whether the door can record anything (check a guest in, count arrivals): only
+ * while the event is live. A draft is set up by its staff but has no door yet, so
+ * nothing counted while rehearsing ends up in the real event's numbers.
+ */
+export function doorOpen(event: Pick<Event, "status">, user: AccessUser): boolean {
+  return event.status === "PUBLISHED" && eventAllowsWrites(event, user);
 }
 
 /**

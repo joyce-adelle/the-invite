@@ -83,8 +83,8 @@ describe("who can let a guest in", () => {
     // A code of another event and one that is nobody's are refused alike.
     assert.match(action, /const access = event \? await getAccessIn\(event, EVENT_ROLE\.CHECK_IN\) : null;/);
     // Nobody is let in to an event that has ended.
-    assert.match(action, /if \(!eventAllowsWrites\(access\.event, access\.user\)\) return \{ outcome: "error", message: eventNotEditableReason\(access\.event\) \};/);
-    assert.ok(action.indexOf("eventAllowsWrites(") < check, "the event is checked before anyone is let in");
+    assert.match(action, /if \(!doorOpen\(access\.event, access\.user\)\) return \{ outcome: "error", message: eventNotEditableReason\(access\.event\) \};/);
+    assert.ok(action.indexOf("doorOpen(") < check, "the event is checked before anyone is let in");
   });
 
   it("takes only the token from the browser: the event and the manager are the verified ones, not parameters", () => {

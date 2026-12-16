@@ -254,11 +254,12 @@ describe("roles stay inside their event", { skip: !isLocal && "DATABASE_URL is n
       assert.equal(await as(platform, ended, EVENT_ROLE.MANAGER, true), null, "nor by the platform admin");
     });
 
-    it("keeps a draft to the platform super admin until organisers can publish", async () => {
+    it("lets a draft be set up by its own staff and the platform Admin, and nobody else", async () => {
       const draft = withStatus(A.event, "DRAFT");
-      assert.ok(await as(A.headers.owner, draft, EVENT_ROLE.MANAGER), "its owner can look");
-      assert.equal(await as(A.headers.owner, draft, EVENT_ROLE.MANAGER, true), null);
+      assert.ok(await as(A.headers.owner, draft, EVENT_ROLE.MANAGER, true), "its owner sets it up");
       assert.ok(await as(platform, draft, EVENT_ROLE.MANAGER, true));
+      assert.equal(await as(B.headers.owner, draft, EVENT_ROLE.MANAGER, true), null, "another event's owner can't");
+      assert.equal(await as(A.headers.door1, draft, EVENT_ROLE.MANAGER, true), null, "nor its door staff");
     });
 
     it("asks for the role it was asked for, and for none from a signed-out visitor", async () => {
