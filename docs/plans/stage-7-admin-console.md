@@ -47,6 +47,10 @@ After review: at most 10 wrong codes a day per account (then no code works until
 - **Admins page:** every platform Admin; **Add** (a username and a first password, shown once), **Reset password**, **Disable / Enable**. You can't disable yourself or the last active Admin.
 - **Old drafts:** drafts nobody has changed for 30 days and that have no guests, oldest first, with **Delete** (the event, its tables, hosts and staff accounts; its address becomes free). Each asks to confirm.
 
+**As built (7d):** `lib/data/platform-admins.ts` (list, add with a first password shown once, reset, disable or enable; never yourself, never the last active Admin, checked under a lock), `listOldDrafts` and `deleteOldDraft` in `lib/data/platform.ts` (a draft untouched for 30 days with no guests and no request to publish, as the Admin saw it; its staff accounts go with it; an invite that made it keeps its record), and **Delete** for an invite that ran out or was cancelled (the user's choice, 2026-12-16: a button, no automatic clean-up). The console menu scrolls under the header on a phone.
+
+After review: an Admin can't reset their own password (it signed them out before they saw it, and could leave nobody able to sign in); the acting Admin is checked again under the lock, so one disabled a moment ago can't act; a draft counts as old only if nobody from the event has signed in for 30 days either (hosts, tables and accounts don't change the event's own date), and one with help requests or door counts is kept like one with guests; the event row is locked before deleting, so a guest added meanwhile waits and the delete is refused cleanly.
+
 ## Order of work
 
 Each PR on its own branch, micro-commits, reviewed by `pr-reviewer`, tested in the browser as the Admin and as an owner, merged as `Feature/<name>` when asked. The first commit on 7a's branch carries the fixes from the stage 5b review.

@@ -162,3 +162,11 @@ export async function consumeInvite(
   });
   return count === 1;
 }
+
+/** Deletes an invite that ran out or was cancelled (a waiting or used one stays). */
+export async function deleteInvite(id: string): Promise<boolean> {
+  const { count } = await prisma.organiserInvite.deleteMany({
+    where: { id, usedAt: null, OR: [{ cancelledAt: { not: null } }, { expiresAt: { lte: new Date() } }] },
+  });
+  return count === 1;
+}

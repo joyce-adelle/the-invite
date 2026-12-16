@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, RotateCw, Send, X } from "lucide-react";
+import { Loader2, RotateCw, Send, Trash2, X } from "lucide-react";
 
 import { useAdminAction } from "@/components/app/admin/use-admin-action";
 import { ConfirmDialog } from "@/components/app/manage/confirm-dialog";
@@ -9,7 +9,7 @@ import { CopyField } from "@/components/common/copy-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { cancelInviteAction, resendInviteAction, sendInviteAction, type InviteResult } from "@/lib/actions/admin";
+import { cancelInviteAction, deleteInviteAction, resendInviteAction, sendInviteAction, type InviteResult } from "@/lib/actions/admin";
 
 type Sent = Extract<InviteResult, { ok: true }> & { email: string };
 
@@ -76,17 +76,37 @@ export function SendInviteForm() {
   );
 }
 
-export function InviteActions({ id, email, canCancel }: { id: string; email: string; canCancel: boolean }) {
+export function InviteActions({
+  id,
+  email,
+  canResend,
+  canCancel,
+  canDelete,
+}: {
+  id: string;
+  email: string;
+  canResend: boolean;
+  canCancel: boolean;
+  canDelete: boolean;
+}) {
   const { pending, run } = useAdminAction();
   const [sent, setSent] = useState<Sent | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [confirmResend, setConfirmResend] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   return (
     <div className="flex justify-end gap-2">
-      <Button size="sm" variant="outline" disabled={pending} onClick={() => setConfirmResend(true)} aria-label={`Send ${email}'s invite again`}>
-        <RotateCw aria-hidden /> Send again
-      </Button>
+      {canResend && (
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => setConfirmResend(true)} aria-label={`Send ${email}'s invite again`}>
+          <RotateCw aria-hidden /> Send again
+        </Button>
+      )}
+      {canDelete && (
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => setConfirmDelete(true)} aria-label={`Delete ${email}'s invite`}>
+          <Trash2 aria-hidden /> Delete
+        </Button>
+      )}
       {canCancel && (
         <Button size="sm" variant="outline" disabled={pending} onClick={() => setConfirm(true)} aria-label={`Cancel ${email}'s invite`}>
           <X aria-hidden /> Cancel
@@ -102,6 +122,18 @@ export function InviteActions({ id, email, canCancel }: { id: string; email: str
         onConfirm={() => {
           setConfirmResend(false);
           run(() => resendInviteAction(id), (r) => r.ok && "url" in r && setSent({ ...r, email }));
+        }}
+      />
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete ${email}'s invite?`}
+        description="It goes from the list for good, and their address with it. You can invite them again later."
+        confirmLabel="Delete invite"
+        cancelLabel="Keep it"
+        onConfirm={() => {
+          setConfirmDelete(false);
+          run(() => deleteInviteAction(id));
         }}
       />
       <ConfirmDialog

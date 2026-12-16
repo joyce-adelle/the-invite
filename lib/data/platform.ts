@@ -162,3 +162,61 @@ export async function setOwnerDisabled(eventId: string, userId: string, disabled
   ]);
   return true;
 }
+
+// --- Old drafts (7d) ---
+
+/** A draft nobody has changed for this many days, with no guests, may be deleted. */
+export const OLD_DRAFT_DAYS = 30;
+
+export type OldDraft = Pick<Event, "id" | "slug" | "name" | "createdAt" | "updatedAt" | "timeZone"> & { owners: OwnerSummary[] };
+
+const oldDraftWhere = (): Prisma.EventWhereInput => {
+  const cutoff = new Date(Date.now() - OLD_DRAFT_DAYS * 24 * 60 * 60 * 1000);
+  return {
+    status: "DRAFT",
+    publishRequestedAt: null,
+    updatedAt: { lt: cutoff },
+    // Hosts, tables and accounts don't change the event's own date, but setting them up
+    // means signing in: nobody from the event may have used it lately.
+    staffAccounts: { none: { sessions: { some: { updatedAt: { gt: cutoff } } } } },
+    // Anything a guest or the door left is history worth keeping: such a draft stays.
+    guests: { none: {} },
+    supportRequests: { none: {} },
+    physicalArrivals: { none: {} },
+  };
+};
+
+/**
+ * Drafts nobody has changed or signed in to for OLD_DRAFT_DAYS, with no guests,
+ * help requests or door counts and no request to publish, oldest first.
+ */
+export async function listOldDrafts(): Promise<OldDraft[]> {
+  const rows = await prisma.event.findMany({
+    where: oldDraftWhere(),
+    orderBy: { updatedAt: "asc" },
+    take: 200,
+    select: { id: true, slug: true, name: true, createdAt: true, updatedAt: true, timeZone: true, members: ownerSelect },
+  });
+  return rows.map(({ members, ...event }) => ({ ...event, owners: members.map(toOwner) }));
+}
+
+/**
+ * Deletes an old draft and everything in it (tables, hosts, help requests, its
+ * staff accounts), freeing its address. Only one that still qualifies and is as
+ * the Admin saw it; an invite that made it keeps its record without the event.
+ */
+export async function deleteOldDraft({ eventId, seen }: Seen): Promise<"deleted" | "changed" | "gone"> {
+  return prisma.$transaction(async (tx) => {
+    // Hold the event still, so a guest added meanwhile waits for this (and then finds no event).
+    await tx.$queryRaw`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`;
+    const event = await tx.event.findFirst({ where: { id: eventId, ...oldDraftWhere() }, select: { id: true, updatedAt: true } });
+    if (!event) return (await tx.event.count({ where: { id: eventId } })) === 1 ? "changed" : "gone";
+    if (event.updatedAt.getTime() !== seen.getTime()) return "changed";
+    await tx.table.deleteMany({ where: { eventId } });
+    await tx.host.deleteMany({ where: { eventId } });
+    await tx.eventMember.deleteMany({ where: { eventId } });
+    await tx.user.deleteMany({ where: { ownerEventId: eventId } });
+    await tx.event.delete({ where: { id: eventId } });
+    return "deleted";
+  });
+}

@@ -78,8 +78,14 @@ async function InviteList() {
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    {(invite.state === "pending" || invite.state === "expired") && (
-                      <InviteActions id={invite.id} email={invite.email} canCancel={invite.state === "pending"} />
+                    {invite.state !== "used" && (
+                      <InviteActions
+                        id={invite.id}
+                        email={invite.email}
+                        canResend={invite.state === "pending" || invite.state === "expired"}
+                        canCancel={invite.state === "pending"}
+                        canDelete={invite.state === "expired" || invite.state === "cancelled"}
+                      />
                     )}
                   </TableCell>
                 </TableRow>

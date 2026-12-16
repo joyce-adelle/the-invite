@@ -6,6 +6,7 @@ import { z } from "zod";
 import { approvePublish, declinePublish, type DecisionOutcome } from "@/lib/data/events";
 import {
   changeEventStatus,
+  deleteOldDraft,
   resetOwnerPassword,
   setEventEmail,
   setOwnerDisabled,
@@ -13,7 +14,8 @@ import {
   type ChangeOutcome,
   type StatusChange,
 } from "@/lib/data/platform";
-import { cancelInvite, createInvite, hasPendingInvite, resendInvite } from "@/lib/invites";
+import { cancelInvite, createInvite, deleteInvite, hasPendingInvite, resendInvite } from "@/lib/invites";
+import { addAdmin, PlatformAdminError, resetAdminPassword, setAdminDisabled } from "@/lib/data/platform-admins";
 import { routes } from "@/lib/routes";
 import { getPlatformAdmin } from "@/lib/session";
 import { oneLine } from "@/lib/validation/event";
@@ -195,4 +197,83 @@ export async function cancelInviteAction(id: unknown): Promise<AdminResult> {
   }
   revalidatePath(routes.adminInvites);
   return { ok: true, message: "Cancelled. The link no longer works." };
+}
+
+/** Deletes an invite that ran out or was cancelled. */
+export async function deleteInviteAction(id: unknown): Promise<AdminResult> {
+  if (!(await getPlatformAdmin())) return { ok: false, message: NOT_ALLOWED };
+  if (!z.uuid().safeParse(id).success) return { ok: false, message: RELOAD };
+  try {
+    if (!(await deleteInvite(id as string))) return { ok: false, message: "Only an invite that ran out or was cancelled can be deleted." };
+  } catch (error) {
+    console.error("Deleting an invite failed", error instanceof Error ? error.name : "unknown error");
+    return { ok: false, message: GENERIC_ERROR };
+  }
+  revalidatePath(routes.adminInvites);
+  return { ok: true, message: "Invite deleted." };
+}
+
+// --- Other Admins (7d) ---
+
+export type PasswordResult = { ok: true; message: string; password: string } | { ok: false; message: string };
+
+async function adminCall<R extends { ok: boolean; message: string }>(run: (meId: string) => Promise<R>): Promise<R | AdminResult> {
+  const me = await getPlatformAdmin();
+  if (!me) return { ok: false, message: NOT_ALLOWED };
+  try {
+    return await run(me.user.id);
+  } catch (error) {
+    if (error instanceof PlatformAdminError) return { ok: false, message: error.message };
+    console.error("Changing an Admin failed", error instanceof Error ? error.name : "unknown error");
+    return { ok: false, message: GENERIC_ERROR };
+  }
+}
+
+/** Adds a platform Admin with a first password, shown once. */
+export async function addAdminAction(username: unknown): Promise<PasswordResult | AdminResult> {
+  return adminCall(async () => {
+    if (typeof username !== "string") return { ok: false, message: "Please enter a username." };
+    const { password } = await addAdmin(username);
+    revalidatePath(routes.adminAdmins);
+    return { ok: true, message: `${username.trim()} is an Admin now. Pass on their password: it won't be shown again.`, password };
+  });
+}
+
+/** A new password for an Admin, shown once; they're signed out everywhere. */
+export async function resetAdminPasswordAction(id: unknown): Promise<PasswordResult | AdminResult> {
+  return adminCall(async (meId) => {
+    if (!z.uuid().safeParse(id).success) return { ok: false, message: RELOAD };
+    const password = await resetAdminPassword(id as string, meId);
+    if (!password) return { ok: false, message: "That account isn't an Admin." };
+    return { ok: true, message: "Password reset. They've been signed out everywhere.", password };
+  });
+}
+
+/** Disables or re-enables an Admin (never yourself, never the last one). */
+export async function setAdminDisabledAction(id: unknown, disabled: unknown): Promise<AdminResult> {
+  return adminCall(async (meId) => {
+    if (!z.uuid().safeParse(id).success || typeof disabled !== "boolean") return { ok: false, message: RELOAD };
+    await setAdminDisabled(id as string, disabled, meId);
+    revalidatePath(routes.adminAdmins);
+    return { ok: true, message: disabled ? "Disabled and signed out everywhere." : "Enabled again." };
+  });
+}
+
+// --- Old drafts (7d) ---
+
+/** Deletes a draft untouched for a month with no guests, as the Admin saw it. */
+export async function deleteOldDraftAction(eventId: unknown, seen: unknown): Promise<AdminResult> {
+  if (!(await getPlatformAdmin())) return { ok: false, message: NOT_ALLOWED };
+  const parsed = decisionSchema.safeParse({ eventId, seen });
+  if (!parsed.success) return { ok: false, message: RELOAD };
+  try {
+    const outcome = await deleteOldDraft({ eventId: parsed.data.eventId, seen: new Date(parsed.data.seen) });
+    if (outcome === "changed") return { ok: false, message: "This draft changed (or got guests) since you looked, so it wasn't deleted." };
+    if (outcome === "gone") return { ok: false, message: "That draft is already gone." };
+  } catch (error) {
+    console.error("Deleting a draft failed", error instanceof Error ? error.name : "unknown error");
+    return { ok: false, message: GENERIC_ERROR };
+  }
+  revalidatePath(routes.adminHome, "layout");
+  return { ok: true, message: "Draft deleted. Its address is free again." };
 }
