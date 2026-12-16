@@ -31,6 +31,7 @@ A change isn't done until you have used it in a real browser and seen that it wo
 - `npm test`, `npm run lint` (no new warnings), and `npm run build` when routes, config or Next settings changed.
 - Schema changes: write a migration, apply it locally, and confirm there is no drift (`prisma migrate diff`). Never edit a migration that has been deployed.
 - Add tests with every change. Prefer tests that run the behaviour; a test that only reads source text is a guard of last resort.
+- **Who-may-do-what is tested for real.** `tests/as-person.ts` runs the app's own route handlers and server actions as a signed-in person, so a new owner-only or manager-only endpoint gets a case in `tests/role-access.test.ts` for each of owner, manager, check-in, a stranger from another event, signed out and the platform Admin.
 
 ## Code rules
 
