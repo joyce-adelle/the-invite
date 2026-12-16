@@ -22,6 +22,7 @@ export async function AdminHome() {
   return (
     <ManageShell
       eventName="TheInvite"
+      label="Admin"
       actions={
         <div className="flex items-center gap-3">
           <Link href={routes.manageHome} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-muted-foreground")}>

@@ -3,10 +3,13 @@ import { Container } from "@/components/layout/container";
 /** Page wrapper for the manage pages: slim top bar and a wide content area. */
 export function ManageShell({
   eventName,
+  label = "Manage",
   actions,
   children,
 }: {
   eventName: string;
+  /** The small word beside the name: which area this is. */
+  label?: string;
   /** Right side of the top bar, e.g. the signed-in manager's menu. */
   actions?: React.ReactNode;
   children: React.ReactNode;
@@ -18,7 +21,7 @@ export function ManageShell({
           <span className="min-w-0 truncate font-display text-xl font-semibold text-primary">
             {eventName}
             <span className="ml-2 hidden font-sans text-xs font-medium tracking-wide text-muted-foreground uppercase sm:inline">
-              Manage
+              {label}
             </span>
           </span>
           <div className="shrink-0">{actions}</div>

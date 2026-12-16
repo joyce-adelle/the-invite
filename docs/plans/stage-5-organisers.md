@@ -86,11 +86,11 @@ Classic floral declares none of these, so it prints exactly as before. New event
 5. The Admin page.
 6. Tests, the browser as owner, Admin, manager and signed out, docs.
 
-## 5c. The landing page and the organiser's event list
+## 5c. The landing page (as built)
 
-- `/`: what TheInvite is, the designs, and sign-in and sign-up links, in place of the holding page.
-- Each account has one event, so the event list stays as it is; the landing page links to sign-up.
-- Small polish found while using it as an organiser.
+- `/` explains TheInvite (how it works in four steps, the card designs with their pictures) and links to **Create your event** and **Sign in**, noting it's open to invited organisers for now. It still lists no events: a guest who lost their link is told to open it from their message.
+- Each account has one event, so the event list stays as it is.
+- Polish: the Admin page's header says "Admin".
 
 ## Order of work
 
