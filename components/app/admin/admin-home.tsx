@@ -1,38 +1,34 @@
 import Link from "next/link";
 import { ExternalLink, FileDown } from "lucide-react";
 
+import { AdminShell } from "@/components/app/admin/admin-shell";
+import { EventStatusBadge } from "@/components/app/admin/event-status-badge";
 import { PublishDecision } from "@/components/app/admin/publish-decision";
-import { SignOutButton } from "@/components/app/manage/sign-out-button";
 import { PageHeader } from "@/components/common/page-header";
-import { ManageShell } from "@/components/layout/manage-shell";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getDesign } from "@/config/designs";
 import { listPublishRequests } from "@/lib/data/events";
 import { formatDateTime } from "@/lib/format-date";
 import { routes } from "@/lib/routes";
-import { requirePlatformAdmin } from "@/lib/session";
+import { recentlyChangedLiveEvents } from "@/lib/data/platform";
 import { cn } from "@/lib/utils";
 
-/** The platform Admin's page: for now, the events waiting to be published. */
-export async function AdminHome() {
-  const session = await requirePlatformAdmin();
-  const requests = await listPublishRequests();
-
+/** The console's overview: events waiting to be published, and live events changed lately. */
+export function AdminHome() {
   return (
-    <ManageShell
-      eventName="TheInvite"
-      label="Admin"
-      actions={
-        <div className="flex items-center gap-3">
-          <Link href={routes.manageHome} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-muted-foreground")}>
-            All events
-          </Link>
-          <SignOutButton name={session.user.displayUsername ?? session.user.username ?? session.user.name} />
-        </div>
-      }
-    >
-      <div className="space-y-8">
+    <AdminShell current="overview">
+      <Overview />
+    </AdminShell>
+  );
+}
+
+/** Read only once AdminShell has checked for the Admin (it renders its children after). */
+async function Overview() {
+  const [requests, changed] = await Promise.all([listPublishRequests(), recentlyChangedLiveEvents(7)]);
+  return (
+      <div className="space-y-12">
+        <div className="space-y-8">
         <PageHeader
           title="Waiting to be published"
           description="Owners ask before their event opens to guests. Look at it, then publish it or say what to change."
@@ -48,7 +44,7 @@ export async function AdminHome() {
                     <div className="space-y-1">
                       <h2 className="font-display text-xl text-primary">{r.name}</h2>
                       <p className="text-sm text-muted-foreground">
-                        <span className="font-mono">{r.slug}</span> · asked {formatDateTime(r.publishRequestedAt!, "Africa/Lagos")} ·{" "}
+                        <span className="font-mono">{r.slug}</span> · asked {formatDateTime(r.publishRequestedAt!, r.timeZone)} ·{" "}
                         {getDesign(r.designKey).name} · {r.maxTables} tables × {r.seatsPerTable} · {r.venue ?? "no venue yet"}
                       </p>
                       <p className="text-sm">
@@ -70,13 +66,36 @@ export async function AdminHome() {
                       </a>
                     </div>
                   </div>
-                  <PublishDecision eventId={r.id} eventName={r.name} />
+                  <PublishDecision eventId={r.id} eventName={r.name} seen={r.updatedAt.toISOString()} />
                 </Card>
               </li>
             ))}
           </ul>
         )}
+        </div>
+
+        <section aria-labelledby="changed" className="space-y-4">
+          <h2 id="changed" className="text-lg font-semibold">
+            Live events changed in the last 7 days (by anyone, you included)
+          </h2>
+          {changed.length === 0 ? (
+            <p className="text-sm text-muted-foreground">None.</p>
+          ) : (
+            <ul className="divide-y rounded-xl border bg-card">
+              {changed.map((e) => (
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Link href={routes.adminEvent(e.id)} className="font-medium text-primary underline-offset-2 hover:underline">
+                      {e.name}
+                    </Link>
+                    <EventStatusBadge status={e.status} />
+                  </span>
+                  <span className="text-muted-foreground">changed {formatDateTime(e.updatedAt, e.timeZone)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
-    </ManageShell>
   );
 }

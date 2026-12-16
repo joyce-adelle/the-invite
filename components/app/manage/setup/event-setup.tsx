@@ -63,7 +63,9 @@ export async function EventSetup({
         description={
           event.status === "DRAFT"
             ? "A few steps, saved as you go. Guests can't see the event until it is published."
-            : "Your event is live. You can still change these here or in Settings."
+            : event.status === "ARCHIVED"
+              ? "This event has ended, so nothing here can be changed."
+              : "Your event is live. You can still change these here or in Settings."
         }
       />
 
@@ -120,6 +122,8 @@ export async function EventSetup({
               }))}
               colours={(design.palette ?? []).map(({ key, name, color }) => ({ key, name, color }))}
               fixedWords={(design.front?.fixed ?? []).map((f) => f.text)}
+              paper={design.paper ?? "#ffffff"}
+              defaultColour={cardLook(design, null).color}
               initial={{ cardLine1: event.cardLine1 ?? "", cardLine2: event.cardLine2 ?? "", cardColourKey: look.colourKey ?? "" }}
               canWrite={canWrite}
             />
@@ -204,6 +208,10 @@ function PublishStep({ slug, event, canWrite, hostCount }: { slug: string; event
           note={event.publishNote}
           canWrite={canWrite}
         />
+      ) : event.status === "ARCHIVED" ? (
+        <p className="text-sm">
+          <span className="font-medium">This event has ended.</span> Its pages are read-only now.
+        </p>
       ) : (
         <div className="max-w-xl space-y-3">
           <p className="text-sm">

@@ -127,6 +127,8 @@ export type CardDesign = {
   front?: { lines: FrontLine[]; fixed: FrontText[]; rule?: { baseline: number; width: number } };
   /** Colours the owner may choose; the first is the default. Without it, `color` and `email` are the design's only look. */
   palette?: PaletteColour[];
+  /** The colour of the card's paper, for pictures of it (the wizard's preview of the front). */
+  paper?: string;
   /** A border drawn on both pages in the chosen colour, `inset` points from the edge. */
   frame?: { inset: number; width: number };
 };

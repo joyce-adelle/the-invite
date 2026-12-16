@@ -203,12 +203,15 @@ function layoutName(
   };
 }
 
+/** What `layoutBlock` needs: sizes, the width and the lines' baselines. */
+type Fit = Pick<TextBlock, "size" | "minSize" | "maxWidth" | "baselines">;
+
 /**
  * Fits an event's text in its block: at full size if it fits the lines the
  * block has, otherwise a little smaller each step down to `minSize`, and only
  * then is the end of the last line shortened with "…".
  */
-function layoutBlock(clusters: Cluster[], font: PDFFont, { size, minSize, maxWidth, baselines }: TextBlock): NameLayout {
+function layoutBlock(clusters: Cluster[], font: PDFFont, { size, minSize, maxWidth, baselines }: Fit): NameLayout {
   const widthAt = (at: number) => (line: Cluster[]) => font.widthOfTextAtSize(plain(line), at);
   const maxLines = baselines.length;
 
@@ -244,12 +247,12 @@ function tidyFront(text: string): string {
  * line has them) two lines, smaller down to `minSize`; then cut short with "…".
  */
 function layoutFront(clusters: Cluster[], font: PDFFont, line: FrontLine): NameLayout {
-  const single = layoutBlock(clusters, font, { ...line, minSize: line.oneLineMinSize, baselines: [line.baseline] } as unknown as TextBlock);
+  const fit = (size: number, minSize: number, baselines: number[]): Fit => ({ size, minSize, maxWidth: line.maxWidth, baselines });
+  const single = layoutBlock(clusters, font, fit(line.size, line.oneLineMinSize, [line.baseline]));
   const fitsWhole = single.lines.length === 1 && plain(single.lines[0]) === plain(clusters);
-  if (fitsWhole || !line.twoLines) {
-    return fitsWhole ? single : layoutBlock(clusters, font, { ...line, baselines: [line.baseline] } as unknown as TextBlock);
-  }
-  return layoutBlock(clusters, font, { ...line, size: line.oneLineMinSize, baselines: line.twoLines } as unknown as TextBlock);
+  if (fitsWhole) return single;
+  if (!line.twoLines) return layoutBlock(clusters, font, fit(line.size, line.minSize, [line.baseline]));
+  return layoutBlock(clusters, font, fit(line.oneLineMinSize, line.minSize, line.twoLines));
 }
 
 function draw(page: PDFPage, font: PDFFont, color: Colour, text: string, x: number, baseline: number, size: number) {
@@ -387,6 +390,20 @@ export async function createAccessCardPdf(card: AccessCardDetails): Promise<Uint
   });
 
   return doc.save();
+}
+
+/**
+ * The characters of a front line, as the card would print it, that the design's
+ * font can't print (they would come out as "?"), each once, in order. Spaces,
+ * invisible characters (which the card drops) and marks such as tone marks and
+ * emoji variation selectors don't count.
+ */
+export async function unprintableCharacters(designKey: string | null, line: FrontLine, written: string, eventName: string): Promise<string[]> {
+  const { shaping } = await loadAssets(getDesign(designKey).design);
+  const supported = new Set(shaping.characterSet);
+  const printed = tidyFront(frontLineText(line, written, eventName));
+  const missing = Array.from(printed.normalize("NFC")).filter((char) => !/[\s\p{M}]/u.test(char) && !supported.has(char.codePointAt(0)!));
+  return [...new Set(missing)];
 }
 
 /** The name of the host who invited the guest. Throws if the host can't be found. */

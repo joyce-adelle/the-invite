@@ -57,6 +57,8 @@ export function cardLook(design: CardDesign, colourKey: string | null | undefine
 
 /** What a front line says: what the owner wrote, or the line's default (the event's name, or fixed words). */
 export function frontLineText(line: FrontLine, written: string | null | undefined, eventName: string): string {
-  const text = written?.trim() || (line.default === "EVENT_NAME" ? eventName : line.default);
+  // Invisible characters alone count as nothing written, so the default is used.
+  const own = (written ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
+  const text = own || (line.default === "EVENT_NAME" ? eventName : line.default);
   return line.uppercase ? text.toLocaleUpperCase("en") : text;
 }

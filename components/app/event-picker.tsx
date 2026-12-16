@@ -74,7 +74,7 @@ export async function EventPicker({ area }: { area: "manage" | "door" }) {
       {platformAdmin && area === "manage" && (
         <p className="text-center text-sm">
           <Link href={routes.adminHome} className="font-medium text-primary underline underline-offset-2">
-            Events waiting to be published
+            Admin console
           </Link>
         </p>
       )}

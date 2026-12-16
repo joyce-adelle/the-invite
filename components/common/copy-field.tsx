@@ -8,10 +8,24 @@ import { Button } from "@/components/ui/button";
 const noSubscribe = () => () => {};
 
 /** A link shown in full (a path gets this site's address in front), with a button that copies it. */
-export function CopyField({ id, label, path, hint }: { id: string; label: string; path: string; hint?: string }) {
+export function CopyField({
+  id,
+  label,
+  path,
+  value: given,
+  hint,
+}: {
+  id: string;
+  label: string;
+  /** A path on this site; this site's address goes in front. */
+  path: string;
+  /** Or the exact text to show and copy (a path is then ignored). */
+  value?: string;
+  hint?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const origin = useSyncExternalStore(noSubscribe, () => window.location.origin, () => "");
-  const value = `${origin}${path}`;
+  const value = given ?? `${origin}${path}`;
 
   async function copy() {
     try {

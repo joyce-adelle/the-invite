@@ -80,6 +80,7 @@ export const plain: CardDesign = {
   color: green.primary,
   email: green,
   palette,
+  paper: "#fbf8f1",
   frame: { inset: 3.7, width: 1.4 },
   front: {
     lines: [

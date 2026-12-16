@@ -21,9 +21,9 @@ const nextConfig: NextConfig = {
   // which is why manage and door words such as "hosts" and "printed" can't be
   // event addresses.
   //
-  // Event #1 (iya-opeke-80) had no address, so its old links gain one. Every
-  // other /admin/... link is an event's manage page under its old name. /admin itself is
-  // the platform Admin's own page now; old /admin/<event>/... links still redirect.
+  // Event #1 (iya-opeke-80) had no address, so its old links gain one. The rest of
+  // /admin is the platform Admin's console (stage 7), so only these old event #1
+  // links are kept; /admin/<event>/... addresses only ever existed in development.
   async redirects() {
     const first = "iya-opeke-80";
     return [
@@ -35,7 +35,6 @@ const nextConfig: NextConfig = {
       { source: "/admin/accounts", destination: `/manage/${first}/accounts`, permanent: false },
       { source: "/admin/support", destination: `/manage/${first}/support`, permanent: false },
       { source: "/admin/guests/:id/access-card", destination: `/manage/${first}/guests/:id/access-card`, permanent: false },
-      { source: "/admin/:slug/:path*", destination: "/manage/:slug/:path*", permanent: false },
     ];
   },
   turbopack: {

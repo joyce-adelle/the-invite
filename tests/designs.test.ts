@@ -178,6 +178,17 @@ describe("the card email's colours", () => {
   });
 });
 
+describe("the Admin's page", () => {
+  it("checks for the platform Admin before reading anything", () => {
+    // The pages themselves are checked in tests/admin-console.test.ts (each reads only inside AdminShell).
+    for (const action of ["approvePublishAction", "declinePublishAction"]) {
+      const source = readFileSync("lib/actions/admin.ts", "utf8");
+      const body = source.slice(source.indexOf(`export async function ${action}`));
+      assert.ok(body.indexOf("getPlatformAdmin()") < body.indexOf("safeParse("), `${action} checks the Admin before reading input`);
+    }
+  });
+});
+
 describe("designs in a production build", () => {
   const config = readFileSync("next.config.ts", "utf8");
 
@@ -232,6 +243,40 @@ describe("what a design lets an owner change", () => {
     assert.equal(frontLineText(small, "  with love ", "Ada's Party"), "WITH LOVE");
     assert.equal(frontLineText(title, "", "Ada's Party"), "Ada's Party");
     assert.equal(frontLineText(title, "Our Big Day", "Ada's Party"), "Our Big Day");
+  });
+
+  it("leaves a classic floral card exactly as it was, whatever look fields the event has stored", async () => {
+    const base = {
+      id: "x",
+      name: "Ada",
+      hostName: "Host",
+      status: "APPROVED" as const,
+      tableNumber: 1,
+      checkInUrl: "https://example.test/check-in/SAMPLE-NOT-A-REAL-CODE",
+      designKey: DEFAULT_DESIGN_KEY,
+    };
+    const hash = async (extra: Record<string, string>) =>
+      createHash("sha256").update(await createAccessCardPdf({ ...base, ...extra })).digest("hex");
+    assert.equal(await hash({ cardLine1: "Hello", cardLine2: "Title", cardColourKey: "navy", eventName: "Ada's Party" }), await hash({}));
+  });
+
+  it("prints a line of only invisible characters as its default, and an unknown colour in the design's first", async () => {
+    const make = (extra: Record<string, string>) =>
+      createAccessCardPdf({
+        id: "x",
+        name: "Ada",
+        hostName: "Host",
+        status: "APPROVED",
+        tableNumber: 1,
+        checkInUrl: "https://example.test/check-in/SAMPLE-NOT-A-REAL-CODE",
+        designKey: "plain",
+        eventName: "Ada's Party",
+        ...extra,
+      });
+    const doc = await PDFDocument.load(await make({ cardLine2: "\u2060\u00ad", cardColourKey: "removed-colour" }));
+    assert.deepEqual(drawnText(doc, doc.getPage(0)).map((d) => d.text), ["YOU ARE INVITED TO", "Ada's Party", "PRESENT THIS CARD AT THE DOOR"]);
+    const green = await PDFDocument.load(await make({}));
+    assert.equal(contentStreams(doc, doc.getPage(1)).join("\n"), contentStreams(green, green.getPage(1)).join("\n"), "the first colour, green");
   });
 
   it("prints the front's lines in the chosen colour, wrapping a long title and keeping it inside the frame", async () => {

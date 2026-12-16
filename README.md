@@ -132,6 +132,8 @@ Each event has its **own sign-in page, `/e/<address>/login`**, where staff give 
 
 **Setting up and publishing.** After signing up the owner goes through `/manage/<address>/setup`: details, design, their card (a design such as Plain lets them write the front's lines and choose a colour from its palette; the card's text, frame and email follow), tables, and **Ask to publish**. During the beta the platform Admin looks at each request on `/admin` and publishes it or declines it with a note the owner sees. A draft can be changed by its own staff; the door (check-in) opens only once it is live.
 
+**The Admin console** (`/admin`, platform Admins only): Overview (requests to publish, live events changed in the last 7 days), Events (every event, searchable; on each: publish, end or reopen, email to guests on or off, and its owners' password reset and disable). See [docs/plans/stage-7-admin-console.md](docs/plans/stage-7-admin-console.md).
+
 ## Help requests
 
 Guests who can't register, or haven't received their card, can send a message from the invitation pages (below the form, and on the "already registered" and "no places left" screens). It needs no registration and is never linked to a guest record, so nothing about the form's response reveals whether a name or email is registered.

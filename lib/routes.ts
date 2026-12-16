@@ -32,6 +32,11 @@ export const routes = {
 
   /** The platform Admin's own pages. */
   adminHome: "/admin",
+  adminEvents: (search?: string) => (search ? `/admin/events?q=${encodeURIComponent(search)}` : "/admin/events"),
+  adminEvent: (id: string) => `/admin/events/${enc(id)}`,
+  adminInvites: "/admin/invites",
+  adminAdmins: "/admin/admins",
+  adminDrafts: "/admin/drafts",
 
   // Managing an event: everything under /manage/<slug>.
   manageHome: "/manage",

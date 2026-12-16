@@ -101,6 +101,8 @@ export async function EventSettings({ params }: { params: PageProps<"/manage/[sl
                 }))}
                 colours={(design.palette ?? []).map(({ key, name, color }) => ({ key, name, color }))}
                 fixedWords={(design.front?.fixed ?? []).map((f) => f.text)}
+                paper={design.paper ?? "#ffffff"}
+                defaultColour={cardLook(design, null).color}
                 initial={{
                   cardLine1: event.cardLine1 ?? "",
                   cardLine2: event.cardLine2 ?? "",

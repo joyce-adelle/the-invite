@@ -11,7 +11,7 @@ import { approvePublishAction, declinePublishAction } from "@/lib/actions/admin"
 import { PUBLISH_NOTE_MAX } from "@/lib/validation/card-look";
 
 /** Publish the event, or decline with a note the owner will see. */
-export function PublishDecision({ eventId, eventName }: { eventId: string; eventName: string }) {
+export function PublishDecision({ eventId, eventName, seen }: { eventId: string; eventName: string; seen: string }) {
   const router = useRouter();
   const [declining, setDeclining] = useState(false);
   const [note, setNote] = useState("");
@@ -39,7 +39,7 @@ export function PublishDecision({ eventId, eventName }: { eventId: string; event
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          act(() => declinePublishAction(eventId, note));
+          act(() => declinePublishAction(eventId, seen, note));
         }}
       >
         <label htmlFor={`note-${eventId}`} className="text-sm font-medium">
@@ -69,7 +69,7 @@ export function PublishDecision({ eventId, eventName }: { eventId: string; event
 
   return (
     <div className="flex flex-wrap gap-2">
-      <Button onClick={() => act(() => approvePublishAction(eventId))} disabled={pending} aria-label={`Publish ${eventName}`}>
+      <Button onClick={() => act(() => approvePublishAction(eventId, seen))} disabled={pending} aria-label={`Publish ${eventName}`}>
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />}
         Publish
       </Button>

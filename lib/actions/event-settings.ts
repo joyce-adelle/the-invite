@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getDesign, isDesignKey } from "@/config/designs";
+import { unprintableCharacters } from "@/lib/access-card";
 import { requestPublish, updateEventDesign, updateEventDetails, updateEventLook, withdrawPublishRequest } from "@/lib/data/events";
 import { parseCardLook, type CardLookField } from "@/lib/validation/card-look";
 import { EVENT_ROLE } from "@/lib/roles";
@@ -13,9 +14,10 @@ import { eventDetailsSchema } from "@/lib/validation/event";
 // An event's own details (/manage/<address>/settings), for its owners. Server
 // actions are public POST endpoints, so this checks for a signed-in, active
 // owner of the event, and that the event can be changed, before it reads
-// anything the browser sent. Only the four details in `eventDetailsSchema` (and,
-// in its own action, the card design) are ever saved: the address, status,
-// email switch and tables are not an owner's to change here.
+// anything the browser sent. Only the four details in `eventDetailsSchema`, and
+// in their own actions the card design, the card's look (checked against the
+// design) and a request to publish, are ever saved: the address, status, email
+// switch and tables are not an owner's to change here.
 
 export type EventDetailsField = "name" | "timeZone" | "venue" | "colourOfTheDay";
 
@@ -86,6 +88,16 @@ export async function updateEventLookAction(slug: string, input: unknown): Promi
 
   const parsed = parseCardLook(getDesign(event.designKey).design, input);
   if (!parsed.success) return { ok: false, message: "Please check the details marked below.", fieldErrors: parsed.fieldErrors };
+
+  // The card's lettering can't print everything (emoji, some scripts): say so now, not on the printed card.
+  const fieldErrors: Partial<Record<CardLookField, string>> = {};
+  for (const line of getDesign(event.designKey).design.front?.lines ?? []) {
+    const field = line.key === "line1" ? "cardLine1" : "cardLine2";
+    const written = parsed.data[field];
+    const missing = written ? await unprintableCharacters(event.designKey, line, written, event.name) : [];
+    if (missing.length > 0) fieldErrors[field] = `The card can't print ${missing.slice(0, 5).join(" ")}. Please leave ${missing.length === 1 ? "it" : "them"} out.`;
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, message: "Please check the details marked below.", fieldErrors };
 
   try {
     const saved = await updateEventLook(event.id, parsed.data);

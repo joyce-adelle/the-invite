@@ -34,7 +34,7 @@ async function main() {
         designKey: key,
       });
       const doc = await PDFDocument.load(card);
-      doc.removePage(0); // the front has no text; the back is what shows the layout
+      doc.removePage(0); // the back shows the layout every design shares; the front is shown in the wizard
       const pdf = path.join(work, `${key}.pdf`);
       writeFileSync(pdf, await doc.save());
       execFileSync("qlmanage", ["-t", "-s", "1000", "-o", work, pdf], { stdio: "ignore" });

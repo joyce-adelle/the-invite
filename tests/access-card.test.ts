@@ -660,9 +660,12 @@ describe("card for a stored guest", { skip: !isLocal && "DATABASE_URL is not a l
           }
         }
         assert.notEqual(first.primary, second.primary, "the two designs really differ");
+        // A palette colour dresses the email too.
+        await prisma.event.update({ where: { id: EVENT }, data: { designKey: "plain", cardColourKey: "navy" } });
+        assert.ok((await email()).html.includes('bgcolor="#1f3a5f"'), "a navy Plain event's email is navy");
         assert.equal(new Set(fronts.values()).size, DESIGNS.length, "each email carries a card of its own design");
       } finally {
-        await prisma.event.update({ where: { id: EVENT }, data: { designKey: "classic-floral" } });
+        await prisma.event.update({ where: { id: EVENT }, data: { designKey: "classic-floral", cardColourKey: null } });
       }
     });
 

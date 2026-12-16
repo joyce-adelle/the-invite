@@ -130,7 +130,7 @@ describe("event addresses and status", { skip: !isLocal && "DATABASE_URL is not 
     it("keeps old links working without a redirect ever standing in front of a live page", async () => {
       const { default: config } = await import("../next.config");
       const redirects = await config.redirects!();
-      assert.ok(redirects.length >= 9);
+      assert.ok(redirects.length >= 8);
       // Redirects are checked before any page, so none may start where a live page does...
       const LIVE = ["/e/", "/manage/", "/check-in/event/", "/login"];
       for (const { source, destination } of redirects) {
@@ -141,11 +141,10 @@ describe("event addresses and status", { skip: !isLocal && "DATABASE_URL is not 
       }
       const to = (path: string) => redirects.find((r) => r.source === path)?.destination;
       assert.equal(to("/admin/login"), "/login");
-      assert.equal(to("/admin/:slug/:path*"), "/manage/:slug/:path*", "an event's old /admin address becomes /manage");
-      // The specific event #1 links come before that catch-all, which would read "hosts" as an event.
-      const order = redirects.map((r) => r.source);
-      assert.ok(order.indexOf("/admin/hosts/:path*") < order.indexOf("/admin/:slug/:path*"));
-      assert.ok(order.indexOf("/admin/login") < order.indexOf("/admin/:slug/:path*"));
+      assert.equal(to("/admin/:slug/:path*"), undefined, "no catch-all: the rest of /admin is the Admin console");
+      for (const page of ["/admin/events", "/admin/invites", "/admin/admins", "/admin/drafts"]) {
+        assert.ok(!redirects.some((r) => r.source === page || r.source.startsWith(`${page}/`)), `${page} is the console's own page`);
+      }
     });
 
     it("builds every address from the event's, so no page writes one by hand", () => {

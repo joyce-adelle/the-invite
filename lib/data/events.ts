@@ -199,11 +199,16 @@ export async function updateEventLook(eventId: string, look: CardLook): Promise<
 
 /** The owner asks the Admin to publish their draft. False when it isn't a draft. */
 export async function requestPublish(eventId: string): Promise<boolean> {
+  // Asking again while already waiting keeps the original place in the queue.
+  const waiting = await prisma.event.count({ where: { id: eventId, status: "DRAFT", publishRequestedAt: { not: null } } });
+  if (waiting === 1) return true;
   const { count } = await prisma.event.updateMany({
-    where: { id: eventId, status: "DRAFT" },
+    where: { id: eventId, status: "DRAFT", publishRequestedAt: null },
     data: { publishRequestedAt: new Date(), publishNote: null },
   });
-  return count === 1;
+  if (count === 1) return true;
+  // Another request (a second click) got there first: it is waiting all the same.
+  return (await prisma.event.count({ where: { id: eventId, status: "DRAFT", publishRequestedAt: { not: null } } })) === 1;
 }
 
 /** The owner takes the request back. False when there was none. */
@@ -215,7 +220,10 @@ export async function withdrawPublishRequest(eventId: string): Promise<boolean> 
   return count === 1;
 }
 
-export type PublishRequest = Pick<Event, "id" | "slug" | "name" | "publishRequestedAt" | "designKey" | "venue" | "maxTables" | "seatsPerTable"> & {
+export type PublishRequest = Pick<
+  Event,
+  "id" | "slug" | "name" | "publishRequestedAt" | "updatedAt" | "timeZone" | "designKey" | "venue" | "maxTables" | "seatsPerTable"
+> & {
   owners: { username: string; contactEmail: string | null }[];
 };
 
@@ -229,6 +237,8 @@ export async function listPublishRequests(): Promise<PublishRequest[]> {
       slug: true,
       name: true,
       publishRequestedAt: true,
+      updatedAt: true,
+      timeZone: true,
       designKey: true,
       venue: true,
       maxTables: true,
@@ -245,20 +255,27 @@ export async function listPublishRequests(): Promise<PublishRequest[]> {
   }));
 }
 
-/** The Admin publishes a waiting draft. False when it isn't waiting (any more). */
-export async function approvePublish(eventId: string): Promise<boolean> {
-  const { count } = await prisma.event.updateMany({
-    where: { id: eventId, status: "DRAFT", publishRequestedAt: { not: null } },
-    data: { status: "PUBLISHED", publishRequestedAt: null, publishNote: null },
-  });
-  return count === 1;
+/**
+ * What the Admin decided on: the event as they saw it (`seen` is its
+ * `updatedAt` then). If the owner changed anything since, or took the request
+ * back and asked again, the decision applies to nothing and they look again.
+ */
+type Seen = { eventId: string; seen: Date };
+export type DecisionOutcome = { slug: string } | "changed" | "gone";
+
+async function decide({ eventId, seen }: Seen, data: Prisma.EventUpdateManyMutationInput): Promise<DecisionOutcome> {
+  const where = { id: eventId, status: "DRAFT" as const, publishRequestedAt: { not: null } };
+  const { count } = await prisma.event.updateMany({ where: { ...where, updatedAt: seen }, data });
+  if (count === 1) return { slug: (await prisma.event.findUniqueOrThrow({ where: { id: eventId }, select: { slug: true } })).slug };
+  return (await prisma.event.count({ where })) === 1 ? "changed" : "gone";
 }
 
-/** The Admin turns a request down, saying why; the event stays a draft. False when it isn't waiting. */
-export async function declinePublish(eventId: string, note: string): Promise<boolean> {
-  const { count } = await prisma.event.updateMany({
-    where: { id: eventId, status: "DRAFT", publishRequestedAt: { not: null } },
-    data: { publishRequestedAt: null, publishNote: note },
-  });
-  return count === 1;
+/** The Admin publishes a waiting draft, as they saw it. */
+export function approvePublish(seen: Seen): Promise<DecisionOutcome> {
+  return decide(seen, { status: "PUBLISHED", publishRequestedAt: null, publishNote: null });
+}
+
+/** The Admin turns a request down, saying why; the event stays a draft. */
+export function declinePublish(seen: Seen, note: string): Promise<DecisionOutcome> {
+  return decide(seen, { publishRequestedAt: null, publishNote: note });
 }

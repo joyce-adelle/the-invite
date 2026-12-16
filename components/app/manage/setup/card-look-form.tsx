@@ -26,6 +26,8 @@ export function CardLookForm({
   initial,
   canWrite,
   fixedWords,
+  paper,
+  defaultColour,
 }: {
   lines: LookLine[];
   colours: LookColour[];
@@ -33,6 +35,9 @@ export function CardLookForm({
   canWrite: boolean;
   /** The front's own words (not changeable), shown in the picture. */
   fixedWords: string[];
+  /** The design's paper and its own colour, for the picture. */
+  paper: string;
+  defaultColour: string;
 }) {
   const { slug } = useEvent();
   const [values, setValues] = useState<Values>(initial);
@@ -78,7 +83,11 @@ export function CardLookForm({
               id={`look-${field}`}
               label={line.label}
               error={errors[field]}
-              hint={`Leave it empty for “${line.placeholder}”. At most ${line.max} characters.`}
+              hint={
+                Array.from(line.placeholder).length > line.max && !values[field].trim()
+                  ? `Your event's name is too long for the card and would be cut short. Write a shorter one here, at most ${line.max} characters.`
+                  : `Leave it empty for “${line.placeholder}”. At most ${line.max} characters.`
+              }
               input={
                 <Input
                   id={`look-${field}`}
@@ -143,19 +152,19 @@ export function CardLookForm({
       <figure className="space-y-2">
         <div
           className="flex aspect-[242.88/153] w-full flex-col items-center justify-center gap-[4%] rounded-sm px-[8%] text-center shadow-md"
-          style={{ backgroundColor: "#fbf8f1", border: `2px solid ${colour?.color ?? "#1f4d3a"}`, color: colour?.color }}
+          style={{ backgroundColor: paper, border: `2px solid ${colour?.color ?? defaultColour}`, color: colour?.color ?? defaultColour }}
           aria-label="How the front of the card will look"
           role="img"
         >
           {lines.map((line) => (
             <span
               key={line.key}
-              className={cn("font-bold break-words", line.key === "line1" ? "text-[0.7rem] tracking-wide sm:text-xs" : "text-lg leading-tight sm:text-2xl")}
+              className={cn("line-clamp-2 font-bold break-words", line.key === "line1" ? "text-[0.7rem] tracking-wide sm:text-xs" : "text-lg leading-tight sm:text-2xl")}
             >
               {shown(line)}
             </span>
           ))}
-          <span className="mt-[3%] h-px w-[29%]" style={{ backgroundColor: colour?.color }} />
+          <span className="mt-[3%] h-px w-[29%]" style={{ backgroundColor: colour?.color ?? defaultColour }} />
           {fixedWords.map((words) => (
             <span key={words} className="text-[0.55rem] font-bold tracking-wide">
               {words}
