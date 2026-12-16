@@ -18,7 +18,9 @@ export function useAdminAction() {
           router.refresh();
           return;
         }
-        toast.success(result.message);
+        // A success that needs the Admin's attention (an invite whose email didn't go) is a warning.
+        if ("emailed" in result && result.emailed === false) toast.warning(result.message, { duration: 10000 });
+        else toast.success(result.message);
         onDone?.(result);
         router.refresh();
       } catch {

@@ -27,6 +27,10 @@ Old event #1 links under `/admin/...` (hosts, accounts, support, guests) still r
 - **Sign-up** needs a valid invite: `/signup?invite=<token>`. The email comes from the invite and can't be changed. Using it marks the invite used, and the owner's contact email is **verified** (`users.contact_email_verified`). One invite makes one event; the Admin sends another for another event.
 - The hard-coded test list and its switches (`config/organisers.ts`, `ORGANISER_SIGNUP_EMAILS`, `ALLOW_TEST_ORGANISER_SIGNUP`) go. Tests make invites.
 
+**As built (7b):** `organiser_invites` (migration `20261218120000_organiser_invites`, with checks on the email's and hash's shape and on used-or-cancelled) and `users.contact_email_verified`; `lib/invites.ts`; the Invites page with Send invite, Send again (works for an expired invite too) and Cancel; after sending, the link is shown once to copy, and if the email couldn't go the Admin is told to send it themselves. Sign-up uses the invite inside its transaction, so of two sign-ups racing on one link only one makes an event. The hourly sign-up limit went with the list: each invite makes one event.
+
+After review: an invite is used only with the link it was opened with (a "Send again" or cancel in between makes the sign-up fail); the sign-up page sends no referrer; one working link per address (Send again it instead); Send again asks first; the sign-up page is replaced in the history; changing a contact email clears its "verified" flag (a database trigger), so 7c's codes only go to proved addresses. Resend's click tracking should be off for the sending domain, or the invite links pass through its tracking host. Open question: how long to keep old invites.
+
 ## 7c. Forgotten passwords (owners)
 
 - **"Forgot password?"** on the event's sign-in page. The owner gives their username; if it is an owner of that event with a verified email, a 6-digit code is emailed (valid 10 minutes, 5 tries, the last one sent is the only one that works). The page says the same thing whether or not anything was sent.

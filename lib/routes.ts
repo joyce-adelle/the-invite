@@ -15,7 +15,7 @@ export const routes = {
   invite: (slug: string, hostSlug: string, page?: "received" | "help") =>
     `/e/${slug}/invite/${hostSlug}${page ? `/${page}` : ""}`,
 
-  /** Signing up: making an event and its owner account (the beta's test list, config/organisers.ts). */
+  /** Signing up: making an event and its owner account, from an invite link (lib/invites.ts). */
   signUp: "/signup",
 
   /**
@@ -46,6 +46,8 @@ export const routes = {
   manageHost: (slug: string, hostId: string) => `/manage/${slug}/hosts/${enc(hostId)}`,
   manageAccounts: (slug: string) => `/manage/${slug}/accounts`,
   manageSetup: (slug: string, step?: string) => `/manage/${slug}/setup${step ? `?step=${encodeURIComponent(step)}` : ""}`,
+  /** The setup's first step, with the welcome after signing up (the links to keep). */
+  manageWelcome: (slug: string) => `/manage/${slug}/setup?welcome=1`,
   manageSettings: (slug: string) => `/manage/${slug}/settings`,
   manageSampleCard: (slug: string, design?: string) =>
     `/manage/${slug}/settings/sample-card${design ? `?design=${encodeURIComponent(design)}` : ""}`,

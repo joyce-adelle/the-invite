@@ -47,7 +47,9 @@ export async function EventSetup({
 }) {
   const { slug } = await params;
   const { user, event } = await requireEventRole(slug, EVENT_ROLE.OWNER);
-  const wanted = (await searchParams).step;
+  const query = await searchParams;
+  const wanted = query.step;
+  const welcome = query.welcome === "1";
   const index = Math.max(0, SETUP_STEPS.findIndex((s) => s.key === wanted));
   const step: StepKey = SETUP_STEPS[index].key;
   const canWrite = eventAllowsWrites(event, user);
@@ -68,6 +70,20 @@ export async function EventSetup({
               : "Your event is live. You can still change these here or in Settings."
         }
       />
+
+      {welcome && (
+        <section aria-labelledby="welcome" className="max-w-2xl space-y-4 rounded-2xl border border-gold/40 bg-secondary/60 p-5">
+          <h2 id="welcome" className="font-display text-xl text-primary">
+            Welcome! {event.name} is ready to set up
+          </h2>
+          <p className="text-sm">
+            <span className="font-medium">Save your sign-in link now.</span> You and your staff sign in to this event with it, and nowhere
+            else asks for the event. Bookmark it or keep it somewhere safe.
+          </p>
+          <CopyField id="signin-link" label="Sign-in link" path={routes.login({ event: slug })} />
+          <CopyField id="guest-link" label="Guest link" path={routes.event(slug)} hint="Share this with your guests once the event is published." />
+        </section>
+      )}
 
       <nav aria-label="Steps">
         <ol className="flex flex-wrap gap-2">

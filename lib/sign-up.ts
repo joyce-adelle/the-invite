@@ -1,18 +1,19 @@
 import "server-only";
 
-import { mayOrganiserSignUp } from "@/config/organisers";
 import { checkNewEventInput, insertEvent } from "@/lib/data/events";
-import { Prisma, type Event } from "@/lib/generated/prisma/client";
+import { consumeInvite } from "@/lib/invites";
+import { Prisma, type Event, type OrganiserInvite } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EVENT_ROLE } from "@/lib/roles";
 import { insertStaffAccount } from "@/lib/staff-accounts";
 import { EVENT_SLUG_MAX, nthSlug, slugFromName } from "@/lib/validation/event";
 import type { SignUp } from "@/lib/validation/sign-up";
 
-// Signing up makes an event and its owner together (docs/plans/stage-5-organisers.md):
+// Signing up makes an event and its owner together, from an invite
+// (docs/plans/stage-5-organisers.md, stage-7-admin-console.md):
 // every account belongs to one event, so there is no account without an event.
 // The owner is a staff account of the event like any other ("<address>:<name>"),
-// with the real email they gave kept as a contact address. The event starts as
+// with the invite's email kept as their verified contact address. The event starts as
 // a draft that guests can't see, with tables the owner changes later.
 
 /** What a new event starts with, until the owner changes it. */
@@ -22,12 +23,10 @@ export const NEW_EVENT_DEFAULTS = { timeZone: "Africa/Lagos", maxTables: 10, sea
 const NUMBERED = 20;
 const RANDOM_TRIES = 5;
 
-/** Sign-ups allowed per email in an hour, so a script can't fill the database. */
-export const SIGN_UPS_PER_HOUR = 5;
-
-export class CantSignUpError extends Error {
+/** The invite was used, cancelled or ran out while signing up. */
+export class InviteGoneError extends Error {
   constructor() {
-    super("This email can't sign up.");
+    super("This invite can't be used any more.");
   }
 }
 
@@ -35,13 +34,6 @@ export class CantSignUpError extends Error {
 export class NameTakenError extends Error {
   constructor() {
     super("No free address for this name.");
-  }
-}
-
-/** This email made too many events in the last hour. */
-export class TooManySignUpsError extends Error {
-  constructor() {
-    super("Too many sign-ups for this email.");
   }
 }
 
@@ -66,17 +58,12 @@ const slugTaken = (error: unknown) =>
 
 /**
  * Makes the event (a draft, at an address from its name) and its owner, in one
- * transaction. Throws CantSignUpError for an email that may not sign up,
- * TooManySignUpsError when it made too many events in the last hour, and
- * NameTakenError when every address the name could give is taken.
+ * transaction, from an invite: the invite's email becomes the owner's verified
+ * contact email, and the invite is used up. Throws InviteGoneError if another
+ * sign-up used it first (or it ran out), and NameTakenError when every address
+ * the name could give is taken.
  */
-export async function signUpEventOwner(input: SignUp): Promise<{ event: Event; ownerId: string }> {
-  if (!mayOrganiserSignUp(input.email)) throw new CantSignUpError();
-  const recent = await prisma.user.count({
-    where: { contactEmail: input.email, createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) } },
-  });
-  if (recent >= SIGN_UPS_PER_HOUR) throw new TooManySignUpsError();
-
+export async function signUpEventOwner(input: SignUp, invite: Pick<OrganiserInvite, "id" | "email" | "tokenHash">): Promise<{ event: Event; ownerId: string }> {
   const base = slugFromName(input.eventName);
   const tries = candidates(base);
   // Skip the addresses already used, so a common name doesn't try them one by one.
@@ -90,7 +77,8 @@ export async function signUpEventOwner(input: SignUp): Promise<{ event: Event; o
       return await prisma.$transaction(async (tx) => {
         const event = await insertEvent(tx, details);
         const ownerId = await insertStaffAccount(tx, event, { username: input.username, password: input.password }, EVENT_ROLE.OWNER);
-        await tx.user.update({ where: { id: ownerId }, data: { contactEmail: input.email } });
+        await tx.user.update({ where: { id: ownerId }, data: { contactEmail: invite.email, contactEmailVerified: true } });
+        if (!(await consumeInvite(tx, invite, event.id))) throw new InviteGoneError();
         return { event, ownerId };
       });
     } catch (error) {

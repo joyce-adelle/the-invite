@@ -13,6 +13,7 @@ import {
   type ChangeOutcome,
   type StatusChange,
 } from "@/lib/data/platform";
+import { cancelInvite, createInvite, hasPendingInvite, resendInvite } from "@/lib/invites";
 import { routes } from "@/lib/routes";
 import { getPlatformAdmin } from "@/lib/session";
 import { oneLine } from "@/lib/validation/event";
@@ -132,4 +133,66 @@ export async function setOwnerDisabledAction(eventId: unknown, userId: unknown, 
   }
   revalidatePath(routes.adminHome, "layout");
   return { ok: true, message: disabled ? "Disabled and signed out everywhere." : "Enabled again." };
+}
+
+// --- Invites (7b) ---
+
+const emailSchema = z
+  .string()
+  .transform((value) => value.trim().toLowerCase())
+  .pipe(z.email().max(254));
+
+export type InviteResult = { ok: true; message: string; url: string; emailed: boolean } | { ok: false; message: string };
+
+function sentMessage(emailed: boolean, email: string): string {
+  return emailed ? `Invite emailed to ${email}.` : `The invite is made, but the email to ${email} couldn't be sent. Copy the link and send it yourself.`;
+}
+
+/** Invites someone to sign up and make an event: their email gets a single-use link (also returned, to copy). */
+export async function sendInviteAction(email: unknown): Promise<InviteResult> {
+  const admin = await getPlatformAdmin();
+  if (!admin) return { ok: false, message: NOT_ALLOWED };
+  const parsed = emailSchema.safeParse(email);
+  if (!parsed.success) return { ok: false, message: "Please enter a valid email address." };
+  try {
+    // One working link per address: a second would leave two live ones.
+    if (await hasPendingInvite(parsed.data)) {
+      return { ok: false, message: `${parsed.data} already has an invite that works. Use "Send again" on it below, or cancel it first.` };
+    }
+    const { url, emailed } = await createInvite(parsed.data, admin.user.id);
+    revalidatePath(routes.adminInvites);
+    return { ok: true, message: sentMessage(emailed, parsed.data), url, emailed };
+  } catch (error) {
+    console.error("Making an invite failed", error instanceof Error ? error.name : "unknown error");
+    return { ok: false, message: GENERIC_ERROR };
+  }
+}
+
+/** Sends a pending invite again with a new link (the old one stops working). */
+export async function resendInviteAction(id: unknown): Promise<InviteResult> {
+  if (!(await getPlatformAdmin())) return { ok: false, message: NOT_ALLOWED };
+  if (!z.uuid().safeParse(id).success) return { ok: false, message: RELOAD };
+  try {
+    const sent = await resendInvite(id as string);
+    if (!sent) return { ok: false, message: "That invite has been used or cancelled, so it can't be sent again." };
+    revalidatePath(routes.adminInvites);
+    return { ok: true, message: sentMessage(sent.emailed, sent.invite.email), url: sent.url, emailed: sent.emailed };
+  } catch (error) {
+    console.error("Resending an invite failed", error instanceof Error ? error.name : "unknown error");
+    return { ok: false, message: GENERIC_ERROR };
+  }
+}
+
+/** Stops an unused invite's link working. */
+export async function cancelInviteAction(id: unknown): Promise<AdminResult> {
+  if (!(await getPlatformAdmin())) return { ok: false, message: NOT_ALLOWED };
+  if (!z.uuid().safeParse(id).success) return { ok: false, message: RELOAD };
+  try {
+    if (!(await cancelInvite(id as string))) return { ok: false, message: "That invite has already been used or cancelled." };
+  } catch (error) {
+    console.error("Cancelling an invite failed", error instanceof Error ? error.name : "unknown error");
+    return { ok: false, message: GENERIC_ERROR };
+  }
+  revalidatePath(routes.adminInvites);
+  return { ok: true, message: "Cancelled. The link no longer works." };
 }

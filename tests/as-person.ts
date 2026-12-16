@@ -30,8 +30,9 @@ if (!(original as { patched?: boolean }).patched) {
     // next/navigation can't be loaded outside Next's own build, so these throw what Next's do.
     if (request === "next/navigation") {
       return {
-        redirect: (to: string) => {
-          throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;replace;${to};307;` });
+        RedirectType: { push: "push", replace: "replace" },
+        redirect: (to: string, type = "replace") => {
+          throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;${type};${to};307;` });
         },
         notFound: () => {
           throw Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });

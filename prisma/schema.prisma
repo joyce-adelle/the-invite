@@ -77,6 +77,8 @@ model Event {
   createdAt        DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
   hosts            Host[]
+  /// The invite that this event was made from, if any.
+  invite           OrganiserInvite?
   tables           Table[]
   guests           Guest[]
   supportRequests  InvitationSupportRequest[]
@@ -247,6 +249,9 @@ model User {
   /// sign in (`email` is a placeholder for staff accounts), and the same address may be on several
   /// events' owners. Not verified yet. Empty for everyone else.
   contactEmail     String?           @map("contact_email")
+  /// The contact email came from an invite sent to it, so it is the person's (stage 7b).
+  contactEmailVerified Boolean         @default(false) @map("contact_email_verified")
+  invitesSent      OrganiserInvite[] @relation("InviteSentBy")
   ownerEvent       Event?            @relation("StaffOfEvent", fields: [ownerEventId], references: [id], onDelete: Restrict)
   memberships      EventMember[]
   /// A disabled account: it can't sign in, and its sessions were deleted when it was disabled.
@@ -334,4 +339,27 @@ model PhysicalArrival {
   @@index([eventId, tableNumber, undoneAt])
   @@index([eventId, recordedAt])
   @@map("physical_arrivals")
+}
+
+/// An invitation for someone to sign up and make an event (stage 7b). The link
+/// carries a random token; only its SHA-256 is kept, so the table can't be used
+/// to sign up. One invite makes one event.
+model OrganiserInvite {
+  id          String    @id @default(uuid()) @db.Uuid
+  /// Lowercase. Becomes the owner's verified contact email.
+  email       String
+  tokenHash   String    @unique @map("token_hash")
+  sentById    String?   @map("sent_by_id")
+  sentBy      User?     @relation("InviteSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// When it was last sent (a resend makes a new link and moves this and expiresAt on).
+  sentAt      DateTime  @default(now()) @map("sent_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(3)
+  eventId     String?   @unique @map("event_id") @db.Uuid
+  event       Event?    @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("organiser_invites")
 }

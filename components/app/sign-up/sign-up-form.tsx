@@ -13,15 +13,19 @@ import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { MIN_PASSWORD_LENGTH, USERNAME_MAX_LENGTH } from "@/lib/validation/account";
 import { EVENT_NAME_MAX, slugFromName } from "@/lib/validation/event";
-import { EMAIL_MAX, signUpSchema, type SignUpField } from "@/lib/validation/sign-up";
+import { signUpSchema, type SignUpField } from "@/lib/validation/sign-up";
 
 type Values = Record<SignUpField, string>;
 type Errors = Partial<Record<SignUpField, string>>;
 type Done = { slug: string; eventName: string; signedIn: boolean };
 
-/** The event's name and the owner's account. Checked here for quick feedback and again by the server action. */
-export function SignUpForm() {
-  const [values, setValues] = useState<Values>({ eventName: "", username: "", email: "", password: "" });
+/**
+ * The event's name and the owner's account, from an invite (whose email is
+ * theirs and can't be changed). Checked here for quick feedback and again by
+ * the server action.
+ */
+export function SignUpForm({ invite, email }: { invite: string; email: string }) {
+  const [values, setValues] = useState<Values>({ eventName: "", username: "", password: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<string>();
   const [showPassword, setShowPassword] = useState(false);
@@ -47,14 +51,16 @@ export function SignUpForm() {
     }
     startTransition(async () => {
       try {
-        const result = await signUpAction(values);
+        const result = await signUpAction(invite, values);
         if (!result.ok) {
           setErrors(result.fieldErrors ?? {});
           setMessage(result.message);
           return;
         }
         setDone({ slug: result.slug, eventName: result.eventName, signedIn: result.signedIn });
-      } catch {
+      } catch (error) {
+        // Signed in: the action sends them on to their event (a redirect, not a failure).
+        if (typeof (error as { digest?: unknown })?.digest === "string" && (error as { digest: string }).digest.startsWith("NEXT_REDIRECT")) throw error;
         setMessage("We couldn't reach the server. Check your connection and try again.");
       }
     });
@@ -95,9 +101,8 @@ export function SignUpForm() {
       <Field
         id="signup-email"
         label="Your email"
-        error={errors.email}
-        hint="So we can reach you about this event. You don't sign in with it."
-        input={<Input {...input("email")} type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} maxLength={EMAIL_MAX} />}
+        hint="From your invite. We'll use it to reach you about this event; you don't sign in with it."
+        input={<Input id="signup-email" value={email} readOnly className="h-11 bg-muted/50 px-3.5" />}
       />
       <Field
         id="signup-password"
@@ -130,22 +135,17 @@ export function SignUpForm() {
   );
 }
 
-/** After signing up: the two links to keep, then on to the event. */
-function SignedUp({ slug, eventName, signedIn, username }: Done & { username: string }) {
+/**
+ * After signing up when signing in didn't work (a signed-in owner is sent to
+ * their event's setup instead): the two links to keep, then on to sign in.
+ */
+function SignedUp({ slug, eventName, username }: Done & { username: string }) {
   return (
     <div className="space-y-6" role="status">
       <div className="space-y-2">
         <h2 className="font-display text-2xl text-primary">{eventName} is ready to set up</h2>
         <p className="text-sm text-muted-foreground">
-          {signedIn ? (
-            <>
-              You&apos;re signed in as <span className="font-medium text-foreground">{username}</span>.
-            </>
-          ) : (
-            <>
-              Sign in with the link below as <span className="font-medium text-foreground">{username}</span>.
-            </>
-          )}{" "}
+          Sign in with the link below as <span className="font-medium text-foreground">{username}</span>.{" "}
           Guests can&apos;t see the event until you publish it.
         </p>
       </div>
@@ -160,8 +160,8 @@ function SignedUp({ slug, eventName, signedIn, username }: Done & { username: st
         path={routes.event(slug)}
         hint="Share this with your guests once the event is published."
       />
-      <Link href={signedIn ? routes.manageSetup(slug) : routes.login({ event: slug })} className={cn(buttonVariants({ size: "lg" }), "h-11 w-full text-base")}>
-        {signedIn ? "Set up your event" : "Sign in to your event"} <ArrowRight aria-hidden />
+      <Link href={routes.login({ event: slug })} className={cn(buttonVariants({ size: "lg" }), "h-11 w-full text-base")}>
+        Sign in to your event <ArrowRight aria-hidden />
       </Link>
     </div>
   );

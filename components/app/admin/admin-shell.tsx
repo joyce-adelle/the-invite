@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 const MENU = [
   { key: "overview", label: "Overview", href: routes.adminHome },
   { key: "events", label: "Events", href: routes.adminEvents() },
+  { key: "invites", label: "Invites", href: routes.adminInvites },
 ] as const;
 export type AdminSection = (typeof MENU)[number]["key"];
 

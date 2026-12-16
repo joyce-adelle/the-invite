@@ -1,66 +1,25 @@
 import "./no-email"; // first: nothing here may send real email
 import "dotenv/config";
-import { asPerson } from "./as-person"; // before anything that reads the request
+import { asPerson, sentTo } from "./as-person"; // before anything that reads the request
 
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
-import { mayOrganiserSignUp, ORGANISER_TEST_EMAILS, organiserSignUpOpen } from "@/config/organisers";
 import { signUpAction } from "@/lib/actions/sign-up";
 import { auth } from "@/lib/auth";
 import { roleIn } from "@/lib/event-access";
 import { prisma } from "@/lib/prisma";
 import { EVENT_ROLE } from "@/lib/roles";
-import { CantSignUpError, NEW_EVENT_DEFAULTS, SIGN_UPS_PER_HOUR, signUpEventOwner, TooManySignUpsError } from "@/lib/sign-up";
+import { createInvite, findUsableInvite, resendInvite } from "@/lib/invites";
+import { InviteGoneError, NEW_EVENT_DEFAULTS, signUpEventOwner } from "@/lib/sign-up";
 import { staffUsername } from "@/lib/validation/account";
 import { isEventSlug, nthSlug, slugFromName } from "@/lib/validation/event";
-import { CANT_SIGN_UP, signUpSchema } from "@/lib/validation/sign-up";
+import { INVITE_GONE, signUpSchema } from "@/lib/validation/sign-up";
+import { fakeEmailClient } from "./fake-email";
 import { deleteTestEvent } from "./test-event";
 
-// Signing up (stage 5a): a new event and its owner, made together. Every account
-// belongs to one event, so there is no account without one.
-
-// Sign-up is only open locally; these tests are local. Extra addresses come from the server's own list.
-Object.assign(process.env, {
-  NODE_ENV: process.env.NODE_ENV ?? "test",
-  ORGANISER_SIGNUP_EMAILS: "race1@example.test, race2@example.test,race3@example.test,race4@example.test, limit@example.test",
-});
-
-describe("who may sign up during the beta", () => {
-  const [listed] = ORGANISER_TEST_EMAILS;
-
-  it("is the hard-coded list, compared without case", () => {
-    assert.equal(mayOrganiserSignUp(listed, { NODE_ENV: "development" }), true);
-    assert.equal(mayOrganiserSignUp(`  ${listed.toUpperCase()} `, { NODE_ENV: "development" }), true);
-    assert.equal(mayOrganiserSignUp("someone@else.test", { NODE_ENV: "development" }), false);
-    assert.equal(mayOrganiserSignUp("", { NODE_ENV: "development" }), false);
-  });
-
-  it("is open only when running locally, or when switched on: an unknown or missing environment keeps it closed", () => {
-    assert.equal(organiserSignUpOpen({ NODE_ENV: "development" }), true);
-    assert.equal(organiserSignUpOpen({ NODE_ENV: "test" }), true);
-    for (const NODE_ENV of [undefined, "", "staging", "production", "Development"]) {
-      assert.equal(organiserSignUpOpen({ NODE_ENV }), false, String(NODE_ENV));
-    }
-    assert.equal(organiserSignUpOpen({ NODE_ENV: "staging", ALLOW_TEST_ORGANISER_SIGNUP: "true" }), true);
-  });
-
-  it("adds the server's own addresses, so real testers' emails never go in the public code", () => {
-    const env = { NODE_ENV: "development", ORGANISER_SIGNUP_EMAILS: " Real.Tester@Mail.example , ,other@mail.example" };
-    assert.equal(mayOrganiserSignUp("real.tester@mail.example", env), true);
-    assert.equal(mayOrganiserSignUp("OTHER@mail.example", env), true);
-    assert.equal(mayOrganiserSignUp("", env), false, "an empty entry lets nobody in");
-    assert.equal(mayOrganiserSignUp("real.tester@mail.example", { NODE_ENV: "development" }), false);
-    for (const email of ORGANISER_TEST_EMAILS) assert.match(email, /@example\.test$/, "the committed list is made-up addresses only");
-  });
-
-  it("is closed in production unless it is switched on, since nothing verifies the address", () => {
-    assert.equal(organiserSignUpOpen({ NODE_ENV: "production" }), false);
-    assert.equal(mayOrganiserSignUp(listed, { NODE_ENV: "production" }), false);
-    for (const value of ["1", "yes", "TRUE", ""]) assert.equal(organiserSignUpOpen({ NODE_ENV: "production", ALLOW_TEST_ORGANISER_SIGNUP: value }), false, value);
-    assert.equal(mayOrganiserSignUp(listed, { NODE_ENV: "production", ALLOW_TEST_ORGANISER_SIGNUP: "true" }), true);
-  });
-});
+// Signing up (stages 5a and 7b): a new event and its owner, made together, from
+// an invite. Every account belongs to one event, so there is no account without one.
 
 describe("an event's address, from its name", () => {
   it("is the name in lowercase words joined by hyphens, accents and apostrophes dropped", () => {
@@ -95,18 +54,18 @@ describe("an event's address, from its name", () => {
 });
 
 describe("what someone gives to sign up", () => {
-  const parse = (input: Partial<Record<"eventName" | "username" | "email" | "password", string>>) =>
-    signUpSchema.safeParse({ eventName: "Ada's Party", username: "ada", email: "ada@example.test", password: "a good password", ...input });
+  const parse = (input: Partial<Record<"eventName" | "username" | "password", string>>) =>
+    signUpSchema.safeParse({ eventName: "Ada's Party", username: "ada", password: "a good password", ...input });
 
-  it("tidies the name and lowercases the email", () => {
-    const result = parse({ eventName: "  Ada‮'s   Party ", email: " Ada@Example.TEST " });
+  it("tidies the name, and takes no email (that comes from the invite)", () => {
+    const result = parse({ eventName: "  Ada\u202e's   Party " });
     assert.ok(result.success);
     assert.equal(result.data.eventName, "Ada 's Party");
-    assert.equal(result.data.email, "ada@example.test");
+    assert.ok(!("email" in result.data));
   });
 
-  it("refuses an empty or unusable name, a bad username or email, and a short password", () => {
-    for (const input of [{ eventName: "  " }, { eventName: "!!!" }, { username: "a b" }, { username: "x" }, { email: "nope" }, { password: "short" }]) {
+  it("refuses an empty or unusable name, a bad username, and a short password", () => {
+    for (const input of [{ eventName: "  " }, { eventName: "!!!" }, { username: "a b" }, { username: "x" }, { password: "short" }]) {
       assert.ok(!parse(input).success, JSON.stringify(input));
     }
   });
@@ -114,15 +73,21 @@ describe("what someone gives to sign up", () => {
 
 const url = process.env.DATABASE_URL ?? "";
 const isLocal = /^postgres(ql)?:\/\/[^@/]*@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
-const [LISTED, LISTED_2] = ORGANISER_TEST_EMAILS;
 const PASSWORD = "owner password 1";
 const NAME = "Test Signup Party";
 const BASE = slugFromName(NAME);
+
+/** A fresh invite for this email, its email caught by a stand-in client. */
+async function invite(email = "owner@signup.test") {
+  const { invite, url } = await createInvite(email, null, { client: fakeEmailClient().client });
+  return { invite, token: new URL(url).searchParams.get("invite")! };
+}
 
 async function clean() {
   for (const { slug } of await prisma.event.findMany({ where: { slug: { startsWith: "test-signup" } }, select: { slug: true } })) {
     await deleteTestEvent(slug);
   }
+  await prisma.organiserInvite.deleteMany({ where: { email: { endsWith: "@signup.test" } } });
 }
 
 describe("signing up", { skip: !isLocal && "DATABASE_URL is not a local database" }, () => {
@@ -132,8 +97,9 @@ describe("signing up", { skip: !isLocal && "DATABASE_URL is not a local database
     await prisma.$disconnect();
   });
 
-  it("makes a draft event at an address from its name, with its owner, in one go", async () => {
-    const { event, ownerId } = await signUpEventOwner({ eventName: NAME, username: "Ada", email: LISTED, password: PASSWORD });
+  it("makes a draft event at an address from its name, with its owner, and uses up the invite", async () => {
+    const { invite: inv } = await invite("ada@signup.test");
+    const { event, ownerId } = await signUpEventOwner({ eventName: NAME, username: "Ada", password: PASSWORD }, inv);
     assert.equal(event.slug, BASE);
     assert.deepEqual([event.name, event.status, event.emailEnabled, event.timeZone], [NAME, "DRAFT", false, NEW_EVENT_DEFAULTS.timeZone]);
     assert.equal(await prisma.table.count({ where: { eventId: event.id } }), NEW_EVENT_DEFAULTS.maxTables);
@@ -141,25 +107,56 @@ describe("signing up", { skip: !isLocal && "DATABASE_URL is not a local database
     const owner = await prisma.user.findUniqueOrThrow({ where: { id: ownerId } });
     assert.equal(owner.username, staffUsername(BASE, "Ada"));
     assert.equal(owner.ownerEventId, event.id, "the account belongs to the event");
-    assert.equal(owner.contactEmail, LISTED, "the real address is kept to reach them");
-    assert.notEqual(owner.email, LISTED, "and isn't what they sign in with");
+    assert.deepEqual([owner.contactEmail, owner.contactEmailVerified], ["ada@signup.test", true], "the invite's email, verified");
+    assert.notEqual(owner.email, "ada@signup.test", "and isn't what they sign in with");
     assert.equal(owner.role, "user");
     assert.equal(await roleIn(owner, event.id), EVENT_ROLE.OWNER);
+
+    const used = await prisma.organiserInvite.findUniqueOrThrow({ where: { id: inv.id } });
+    assert.ok(used.usedAt);
+    assert.equal(used.eventId, event.id);
   });
 
-  it("gives the next event with the same name a numbered address, and lets the same email own it too", async () => {
-    const second = await signUpEventOwner({ eventName: NAME, username: "Ada", email: LISTED, password: PASSWORD });
-    assert.equal(second.event.slug, `${BASE}-2`);
-    const third = await signUpEventOwner({ eventName: NAME, username: "Bola", email: LISTED_2, password: PASSWORD });
-    assert.equal(third.event.slug, `${BASE}-3`);
-    const first = await prisma.user.findUniqueOrThrow({ where: { username: staffUsername(BASE, "Ada") } });
-    assert.notEqual(first.id, second.ownerId, "two events, two separate accounts");
-  });
-
-  it("makes nothing for an email that isn't on the list", async () => {
+  it("refuses an invite used once already, making nothing", async () => {
+    const { invite: inv } = await invite("twice@signup.test");
+    await signUpEventOwner({ eventName: "Test Signup Twice", username: "ada", password: PASSWORD }, inv);
     const before = await prisma.event.count();
-    await assert.rejects(signUpEventOwner({ eventName: "Test Signup Nope", username: "ada", email: "someone@else.test", password: PASSWORD }), CantSignUpError);
-    assert.equal(await prisma.event.count(), before);
+    await assert.rejects(signUpEventOwner({ eventName: "Test Signup Twice Again", username: "ada", password: PASSWORD }, inv), InviteGoneError);
+    assert.equal(await prisma.event.count(), before, "the second event was undone");
+  });
+
+  it("lets only one of two sign-ups at the same moment use an invite", async () => {
+    const { invite: inv } = await invite("race@signup.test");
+    const results = await Promise.allSettled(
+      ["Test Signup Same A", "Test Signup Same B"].map((eventName) => signUpEventOwner({ eventName, username: "ada", password: PASSWORD }, inv)),
+    );
+    const won = results.filter((r) => r.status === "fulfilled");
+    const lost = results.filter((r) => r.status === "rejected");
+    assert.equal(won.length, 1);
+    assert.ok(lost[0].reason instanceof InviteGoneError, "the other was refused because the invite was used");
+    assert.equal(await prisma.event.count({ where: { slug: { in: ["test-signup-same-a", "test-signup-same-b"] } } }), 1);
+    const winner = (won[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof signUpEventOwner>>>).value.event;
+    assert.equal((await prisma.organiserInvite.findUniqueOrThrow({ where: { id: inv.id } })).eventId, winner.id);
+  });
+
+  it("refuses a link that was replaced by \"Send again\" or cancelled after it was opened", async () => {
+    const opened = await invite("stale@signup.test");
+    const found = (await findUsableInvite(opened.token))!;
+    await resendInvite(found.id, { client: fakeEmailClient().client });
+    await assert.rejects(signUpEventOwner({ eventName: "Test Signup Stale", username: "ada", password: PASSWORD }, found), InviteGoneError);
+
+    const other = await invite("cancelled-late@signup.test");
+    const otherFound = (await findUsableInvite(other.token))!;
+    await prisma.organiserInvite.update({ where: { id: otherFound.id }, data: { cancelledAt: new Date() } });
+    await assert.rejects(signUpEventOwner({ eventName: "Test Signup Late", username: "ada", password: PASSWORD }, otherFound), InviteGoneError);
+    assert.equal(await prisma.event.count({ where: { slug: { in: ["test-signup-stale", "test-signup-late"] } } }), 0);
+  });
+
+  it("gives the next event with the same name a numbered address, each with its own account", async () => {
+    const second = await signUpEventOwner({ eventName: NAME, username: "Ada", password: PASSWORD }, (await invite("ada@signup.test")).invite);
+    assert.equal(second.event.slug, `${BASE}-2`);
+    const first = await prisma.user.findUniqueOrThrow({ where: { username: staffUsername(BASE, "Ada") } });
+    assert.notEqual(first.id, second.ownerId, "two events, two separate accounts, the same email");
   });
 
   it("signs each owner in to their own event, by its address and their username", async () => {
@@ -171,11 +168,8 @@ describe("signing up", { skip: !isLocal && "DATABASE_URL is not a local database
   });
 
   it("gives sign-ups with the same name at the same moment different addresses", async () => {
-    const results = await Promise.all(
-      ["race1", "race2", "race3", "race4"].map((who) =>
-        signUpEventOwner({ eventName: "Test Signup Race", username: "ada", email: `${who}@example.test`, password: PASSWORD }),
-      ),
-    );
+    const invites = await Promise.all(["r1", "r2", "r3", "r4"].map((who) => invite(`${who}@signup.test`)));
+    const results = await Promise.all(invites.map(({ invite: inv }) => signUpEventOwner({ eventName: "Test Signup Race", username: "ada", password: PASSWORD }, inv)));
     assert.deepEqual(results.map((r) => r.event.slug).sort(), ["test-signup-race", "test-signup-race-2", "test-signup-race-3", "test-signup-race-4"]);
   });
 
@@ -184,70 +178,73 @@ describe("signing up", { skip: !isLocal && "DATABASE_URL is not a local database
     await prisma.event.createMany({
       data: Array.from({ length: 20 }, (_, i) => ({ slug: nthSlug(base, i + 1), name: "x", timeZone: "UTC", maxTables: 1, seatsPerTable: 1 })),
     });
-    const { event } = await signUpEventOwner({ eventName: "Test Signup Full", username: "ada", email: LISTED_2, password: PASSWORD });
+    const { event } = await signUpEventOwner({ eventName: "Test Signup Full", username: "ada", password: PASSWORD }, (await invite()).invite);
     assert.match(event.slug, /^test-signup-full-[a-z0-9]{4}$/);
     assert.ok(isEventSlug(event.slug));
   });
 
-  it(`allows ${SIGN_UPS_PER_HOUR} sign-ups an hour per email, so a script can't fill the database`, async () => {
-    for (let i = 1; i <= SIGN_UPS_PER_HOUR; i++) {
-      await signUpEventOwner({ eventName: `Test Signup Limit ${i}`, username: "ada", email: "limit@example.test", password: PASSWORD });
-    }
-    const before = await prisma.event.count();
-    await assert.rejects(
-      signUpEventOwner({ eventName: "Test Signup Limit Over", username: "ada", email: "limit@example.test", password: PASSWORD }),
-      TooManySignUpsError,
-    );
-    assert.equal(await prisma.event.count(), before);
-  });
-
   describe("through the server action", () => {
-    it("signs up, returns the address, and signs them in", async () => {
-      const result = await asPerson(null, () => signUpAction({ eventName: "Test Signup Action", username: "chi", email: LISTED, password: PASSWORD }));
-      assert.deepEqual(result, { ok: true, slug: "test-signup-action", eventName: "Test Signup Action", signedIn: true });
+    it("signs up from a link, returns the address, and signs them in", async () => {
+      const { token } = await invite("chi@signup.test");
+      const to = await sentTo(() => asPerson(null, () => signUpAction(token, { eventName: "Test Signup Action", username: "chi", password: PASSWORD })));
+      assert.equal(to, "/manage/test-signup-action/setup?welcome=1", "on to the event's setup, with the welcome");
       const owner = await prisma.user.findUniqueOrThrow({ where: { username: staffUsername("test-signup-action", "chi") } });
       assert.equal(await prisma.session.count({ where: { userId: owner.id } }), 1, "signed in");
+      assert.equal(await findUsableInvite(token), null, "the link is used up");
     });
 
     it("signs someone already signed in over to the new event's owner, and gives the old account nothing there", async () => {
       const old = await auth.api.signInUsername({ body: { username: staffUsername(BASE, "ada"), password: PASSWORD }, returnHeaders: true });
       const cookies = new Headers({ cookie: old.headers.getSetCookie().map((line) => line.split(";")[0]).join("; ") });
-      const result = await asPerson(cookies, () =>
-        signUpAction({ eventName: "Test Signup Again", username: "ada", email: LISTED_2, password: PASSWORD }),
-      );
-      assert.ok(result.ok && result.signedIn);
+      const { token } = await invite("again@signup.test");
+      assert.equal(await sentTo(() => asPerson(cookies, () => signUpAction(token, { eventName: "Test Signup Again", username: "ada", password: PASSWORD }))), "/manage/test-signup-again/setup?welcome=1");
       const event = await prisma.event.findUniqueOrThrow({ where: { slug: "test-signup-again" } });
       const oldOwner = await prisma.user.findUniqueOrThrow({ where: { username: staffUsername(BASE, "ada") } });
       assert.equal(await roleIn(oldOwner, event.id), null, "the first event's owner is a stranger to the new one");
-      const newOwner = await prisma.user.findUniqueOrThrow({ where: { username: staffUsername("test-signup-again", "ada") } });
-      assert.equal(await prisma.session.count({ where: { userId: newOwner.id } }), 1);
     });
 
-    it("gives one answer to an email that may not sign up, and makes nothing", async () => {
+    it("gives one answer to a used, cancelled, expired or made-up link, and makes nothing", async () => {
+      const used = (await invite("used@signup.test")).token;
+      await sentTo(() => asPerson(null, () => signUpAction(used, { eventName: "Test Signup Used", username: "ada", password: PASSWORD })));
+      const cancelled = await invite("cancelled@signup.test");
+      await prisma.organiserInvite.update({ where: { id: cancelled.invite.id }, data: { cancelledAt: new Date() } });
+      const expired = await invite("expired@signup.test");
+      await prisma.organiserInvite.update({ where: { id: expired.invite.id }, data: { sentAt: new Date(Date.now() - 20 * 86400000), expiresAt: new Date(Date.now() - 1000) } });
       const before = await prisma.event.count();
-      const result = await asPerson(null, () => signUpAction({ eventName: "Test Signup Refused", username: "chi", email: "someone@else.test", password: PASSWORD }));
-      assert.deepEqual(result, { ok: false, message: CANT_SIGN_UP });
+      for (const token of [used, cancelled.token, expired.token, "x".repeat(43), "", null, 7]) {
+        const result = await asPerson(null, () => signUpAction(token, { eventName: "Test Signup Refused", username: "ada", password: PASSWORD }));
+        assert.deepEqual(result, { ok: false, message: INVITE_GONE }, String(token));
+      }
       assert.equal(await prisma.event.count(), before);
     });
 
     it("checks the details first, and ignores anything else sent", async () => {
-      const bad = await asPerson(null, () => signUpAction({ eventName: "", username: "a b", email: LISTED, password: "x" }));
+      const { token } = await invite("sneaky@signup.test");
+      const bad = await asPerson(null, () => signUpAction(token, { eventName: "", username: "a b", password: "x" }));
       assert.ok(!bad.ok && bad.fieldErrors?.eventName && bad.fieldErrors.username && bad.fieldErrors.password);
-      const sneaky = await asPerson(null, () =>
-        signUpAction({ eventName: "Test Signup Sneaky", username: "chi", email: LISTED, password: PASSWORD, slug: "iya-opeke-80", status: "PUBLISHED", role: "super_admin", emailEnabled: true }),
+      assert.ok(await findUsableInvite(token), "a mistake doesn't use up the invite");
+      const sneaky = await sentTo(() =>
+        asPerson(null, () =>
+          signUpAction(token, { eventName: "Test Signup Sneaky", username: "chi", password: PASSWORD, email: "other@else.test", slug: "iya-opeke-80", status: "PUBLISHED", role: "super_admin", emailEnabled: true }),
+        ),
       );
-      assert.ok(sneaky.ok);
+      assert.equal(sneaky, "/manage/test-signup-sneaky/setup?welcome=1");
       const event = await prisma.event.findUniqueOrThrow({ where: { slug: "test-signup-sneaky" } });
       assert.deepEqual([event.status, event.emailEnabled], ["DRAFT", false]);
       const owner = await prisma.user.findUniqueOrThrow({ where: { username: staffUsername("test-signup-sneaky", "chi") } });
-      assert.equal(owner.role, "user");
+      assert.deepEqual([owner.role, owner.contactEmail], ["user", "sneaky@signup.test"], "the email is the invite's, not the one sent");
     });
   });
 
-  it("keeps a contact email lowercase, and only on an account that belongs to an event", async () => {
+  it("keeps a contact email lowercase, verified only when there is one, and only on an account that belongs to an event", async () => {
     const owner = await prisma.user.findUniqueOrThrow({ where: { username: staffUsername(BASE, "ada") } });
     await assert.rejects(prisma.user.update({ where: { id: owner.id }, data: { contactEmail: "Ada@Example.test" } }), /users_contact_email_shape/);
-    await assert.rejects(prisma.user.update({ where: { id: owner.id }, data: { contactEmail: "no-at-sign" } }), /users_contact_email_shape/);
+    // A new address isn't verified, whatever changes it; and nothing is verified without an address.
+    const changed = await prisma.user.update({ where: { id: owner.id }, data: { contactEmail: "new@signup.test" } });
+    assert.equal(changed.contactEmailVerified, false);
+    const cleared = await prisma.user.update({ where: { id: owner.id }, data: { contactEmail: null } });
+    assert.equal(cleared.contactEmailVerified, false);
+    await assert.rejects(prisma.user.update({ where: { id: owner.id }, data: { contactEmailVerified: true } }), /users_contact_email_verified_has_email/);
     await assert.rejects(
       prisma.user.create({ data: { id: "test-signup-loose", name: "x", email: "loose@example.test", contactEmail: "loose@example.test" } }),
       /users_contact_email_staff_only/,
