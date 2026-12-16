@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isDesignKey } from "@/config/designs";
 import { isCheckInToken } from "@/lib/check-in/check-in-path";
 import type { Event, Prisma, PrismaClient } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -154,6 +155,20 @@ export async function updateEventDetails(eventId: string, details: EventDetails)
       venue: details.venue,
       colourOfTheDay: details.colourOfTheDay,
     },
+  });
+  return count === 1 ? getEvent(eventId) : null;
+}
+
+/**
+ * Changes which card design an event prints on. Only the design: never the
+ * details, address or status. Returns null for an event that doesn't exist or
+ * has ended, and refuses a key that isn't in the library (config/designs.ts).
+ */
+export async function updateEventDesign(eventId: string, designKey: string): Promise<Event | null> {
+  if (!isDesignKey(designKey)) throw new Error(`"${designKey}" isn't a card design.`);
+  const { count } = await prisma.event.updateMany({
+    where: { id: eventId, status: { not: "ARCHIVED" } },
+    data: { designKey },
   });
   return count === 1 ? getEvent(eventId) : null;
 }

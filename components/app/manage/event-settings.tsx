@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { ArrowLeft, FileDown } from "lucide-react";
 
+import { DesignChooser } from "@/components/app/manage/design-chooser";
 import { EventDetailsForm } from "@/components/app/manage/event-details-form";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { DESIGNS, getDesign } from "@/config/designs";
 import { eventAllowsWrites } from "@/lib/event-access";
 import { EVENT_ROLE } from "@/lib/roles";
 import { routes } from "@/lib/routes";
@@ -65,7 +67,22 @@ export async function EventSettings({ params }: { params: PageProps<"/manage/[sl
           </div>
         </section>
 
-        <section aria-labelledby="fixed" className="space-y-4">
+        <section aria-labelledby="design" className="space-y-4 lg:col-start-1">
+          <h2 id="design" className="text-lg font-semibold">
+            Card design
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            The look of every access card. Changing it only affects cards made from now on: a card already emailed stays as
+            it was until you send it again or download it again.
+          </p>
+          <DesignChooser
+            designs={DESIGNS.map(({ key, name, description }) => ({ key, name, description }))}
+            current={getDesign(event.designKey).key}
+            canWrite={eventAllowsWrites(event, user)}
+          />
+        </section>
+
+        <section aria-labelledby="fixed" className="space-y-4 lg:col-start-2 lg:row-start-1">
           <h2 id="fixed" className="text-lg font-semibold">
             Set for you
           </h2>

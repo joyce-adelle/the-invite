@@ -13,6 +13,7 @@
     "db:seed": "prisma db seed",
     "db:seed:admin": "tsx prisma/seed-admin.ts",
     "event:create": "tsx --conditions=react-server prisma/event-create.ts",
+    "designs:previews": "tsx --conditions=react-server scripts/make-design-previews.ts",
     "event:status": "tsx --conditions=react-server prisma/event-status.ts",
     "test": "tsx --conditions=react-server --test --test-concurrency=1 tests/*.test.ts"
   },

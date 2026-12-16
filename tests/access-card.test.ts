@@ -15,7 +15,7 @@ import {
   type PDFPage,
 } from "pdf-lib";
 
-import { accessCard } from "@/config/event";
+import { classicFloral as accessCard } from "@/config/designs/classic-floral";
 import {
   createAccessCardPdf,
   createGuestAccessCard,
@@ -182,7 +182,7 @@ describe("access card PDF", () => {
       const files = [accessCard.templatePath, accessCard.fontPath];
       const state = () => ({
         hashes: files.map((file) => sha(readFileSync(file))),
-        listing: ["template", "template/fonts"].map((dir) =>
+        listing: ["template", "template/designs/classic-floral", "template/designs/plain", "template/fonts"].map((dir) =>
           readdirSync(dir)
             .filter((name) => name !== ".DS_Store") // macOS adds this to any folder it opens
             .map((name) => `${dir}/${name}:${statSync(`${dir}/${name}`).size}`),

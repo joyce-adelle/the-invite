@@ -170,6 +170,32 @@ describe("saving an event's details", { skip: !isLocal && "DATABASE_URL is not a
 // session to run, so these guard their structure: who is asked, and in what order.
 const read = (file: string) => readFileSync(file, "utf8");
 
+describe("who may choose an event's card design", () => {
+  const action = read("lib/actions/event-settings.ts");
+  const design = action.slice(action.indexOf("export async function updateEventDesignAction"));
+
+  it("asks for an owner of the event, and that it can be changed, before looking at the key sent", () => {
+    assert.match(design, /requireEventWrite\(typeof slug === "string" \? slug : "", EVENT_ROLE\.OWNER\)/);
+    assert.ok(design.indexOf("requireEventWrite(") < design.indexOf("isDesignKey("), "access first, then the key");
+    assert.doesNotMatch(design, /EVENT_ROLE\.MANAGER|CHECK_IN/);
+  });
+
+  it("saves only a design from the library, for the verified event", () => {
+    assert.match(design, /const \{ event \} = checked\.access;/);
+    assert.match(design, /updateEventDesign\(event\.id, designKey\)/);
+    assert.ok(design.indexOf("isDesignKey(") < design.indexOf("updateEventDesign("), "checked against the library first");
+    const data = read("lib/data/events.ts");
+    const update = data.slice(data.indexOf("export async function updateEventDesign"));
+    assert.deepEqual([...update.slice(update.indexOf("data: {")).matchAll(/data: \{ (\w+) \}/g)].map((m) => m[1]), ["designKey"]);
+  });
+
+  it("lets the sample card show only a design from the library", () => {
+    const route = read("app/manage/[slug]/settings/sample-card/route.ts");
+    assert.match(route, /!isDesignKey\(wanted\)/);
+    assert.ok(route.indexOf("getEventAccess(") < route.indexOf("isDesignKey("), "access before the key");
+  });
+});
+
 describe("who may change an event's details", () => {
   const action = read("lib/actions/event-settings.ts");
 

@@ -7,12 +7,12 @@ const nextConfig: NextConfig = {
     agentUpgrade: "security",
   },
   cacheComponents: true,
-  // The access-card template and font are read from disk at runtime, which the
+  // The access-card templates (one per design) and fonts are read from disk at runtime, which the
   // build can't see, so list them for every admin route (cards are made by the
   // admin actions and the download route).
   outputFileTracingIncludes: {
-    "/admin": ["./template/access-card-template.pdf", "./template/fonts/NotoSans-Bold-Latin.ttf"],
-    "/manage/**": ["./template/access-card-template.pdf", "./template/fonts/NotoSans-Bold-Latin.ttf"],
+    "/admin": ["./template/designs/**/*", "./template/fonts/**/*"],
+    "/manage/**": ["./template/designs/**/*", "./template/fonts/**/*"],
   },
   partialPrefetching: true,
   // Links from before events had addresses, and from before "admin" meant the

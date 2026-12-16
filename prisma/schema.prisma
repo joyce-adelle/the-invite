@@ -57,6 +57,8 @@ model Event {
   venue            String?
   /// Printed on the access card under "Colour of the day". Empty leaves it off the card.
   colourOfTheDay   String?                    @map("colour_of_the_day")
+  /// Which card design the event prints on (config/designs.ts). The app checks it against the library; an unknown key falls back to the default design.
+  designKey        String                     @default("classic-floral") @map("design_key")
   status           EventStatus                @default(DRAFT)
   /// Tables are numbered 1 to maxTables, each with seatsPerTable seats (lib/data/host-management.ts).
   maxTables        Int                        @map("max_tables")

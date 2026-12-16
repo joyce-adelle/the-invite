@@ -6,7 +6,8 @@ import path from "node:path";
 import fontkit, { type Font as ShapingFont } from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
-import { accessCard } from "@/config/event";
+import { getDesign } from "@/config/designs";
+import type { CardDesign, NameField, TextBlock } from "@/config/designs/types";
 import { checkInUrl, createCheckInQr } from "@/lib/check-in/check-in";
 import { ensureCheckInToken } from "@/lib/data/check-in";
 import { getEvent } from "@/lib/data/events";
@@ -29,39 +30,40 @@ export type AccessCardDetails = Pick<Guest, "id" | "name" | "status" | "tableNum
   /** The event's venue and colour of the day. Missing or empty leaves that block off the card. */
   venue?: string | null;
   colourOfTheDay?: string | null;
+  /** Which design to print on (config/designs.ts). Missing or unknown gives the default. */
+  designKey?: string | null;
 };
 
-type NameField = typeof accessCard.hostName;
-type TextBlock = typeof accessCard.venue;
-
-// The template and the font are read once per server process.
+// Each design's template and font are read once per server process.
 type Assets = { template: Uint8Array; fontBytes: Uint8Array; shaping: ShapingFont };
-let assets: Promise<Assets> | undefined;
+const assets = new Map<string, Promise<Assets>>();
 
 // The paths come from config, which the build can't follow, so the files are
 // listed in next.config.ts (outputFileTracingIncludes) and the comments below
 // stop the build treating this as "might read anything in the project".
 const assetPath = (file: string) => path.join(/* turbopackIgnore: true */ process.cwd(), file);
 
-function loadAssets() {
-  assets ??= Promise.all([
-    readFile(assetPath(accessCard.templatePath)),
-    readFile(assetPath(accessCard.fontPath)),
-  ]).then(
-    ([template, fontBytes]) => ({ template, fontBytes, shaping: fontkit.create(fontBytes) }),
-    (error) => {
-      assets = undefined; // try again next time rather than caching the failure
-      throw error;
-    },
-  );
-  return assets;
+function loadAssets(design: CardDesign) {
+  const cacheKey = `${design.templatePath}|${design.fontPath}`;
+  let loaded = assets.get(cacheKey);
+  if (!loaded) {
+    loaded = Promise.all([readFile(assetPath(design.templatePath)), readFile(assetPath(design.fontPath))]).then(
+      ([template, fontBytes]) => ({ template, fontBytes, shaping: fontkit.create(fontBytes) }),
+      (error) => {
+        assets.delete(cacheKey); // try again next time rather than caching the failure
+        throw error;
+      },
+    );
+    assets.set(cacheKey, loaded);
+  }
+  return loaded;
 }
 
-const COLOR = (() => {
-  const hex = accessCard.color.replace("#", "");
+function colourOf(design: CardDesign) {
+  const hex = design.color.replace("#", "");
   const channel = (offset: number) => parseInt(hex.slice(offset, offset + 2), 16) / 255;
   return rgb(channel(0), channel(2), channel(4));
-})();
+}
 
 const ELLIPSIS = "…";
 
@@ -214,31 +216,34 @@ function layoutBlock(clusters: Cluster[], font: PDFFont, { size, minSize, maxWid
   return { lines: [...kept, ellipsize(remainder, widthAt(minSize), maxWidth)], size: minSize, baselines };
 }
 
-function draw(page: PDFPage, font: PDFFont, text: string, x: number, baseline: number, size: number) {
+type Colour = ReturnType<typeof rgb>;
+
+function draw(page: PDFPage, font: PDFFont, color: Colour, text: string, x: number, baseline: number, size: number) {
   // Positions in the config are measured down from the top of the visible card.
   // The page's visible area doesn't start at y = 0 in this template, so go
   // from its crop box rather than assuming the origin.
   const box = page.getCropBox();
-  page.drawText(text, { x: box.x + x, y: box.y + box.height - baseline, size, font, color: COLOR });
+  page.drawText(text, { x: box.x + x, y: box.y + box.height - baseline, size, font, color });
 }
 
 /** Draws the letters, then each combining mark where the font says it belongs. */
 function drawClusters(
   page: PDFPage,
   font: PDFFont,
+  color: Colour,
   clusters: Cluster[],
   x: number,
   baseline: number,
   size: number,
 ) {
-  draw(page, font, plain(clusters), x, baseline, size);
+  draw(page, font, color, plain(clusters), x, baseline, size);
 
   clusters.forEach((cluster, index) => {
     if (cluster.marks.length === 0) return;
     // A mark starts where its letter ends, then moves by the font's offsets.
     const letterEnd = x + font.widthOfTextAtSize(plain(clusters.slice(0, index + 1)), size);
     for (const mark of cluster.marks) {
-      draw(page, font, mark.char, letterEnd + (mark.dx * size) / 1000, baseline - (mark.dy * size) / 1000, size);
+      draw(page, font, color, mark.char, letterEnd + (mark.dx * size) / 1000, baseline - (mark.dy * size) / 1000, size);
     }
   });
 }
@@ -253,7 +258,9 @@ export async function createAccessCardPdf(card: AccessCardDetails): Promise<Uint
     throw new Error(`Guest ${card.id} isn't approved with a table, so has no access card.`);
   }
 
-  const { template, fontBytes, shaping } = await loadAssets();
+  const design = getDesign(card.designKey).design;
+  const color = colourOf(design);
+  const { template, fontBytes, shaping } = await loadAssets(design);
 
   // A fresh in-memory copy for every card; the template itself is never changed.
   const doc = await PDFDocument.load(template, { updateMetadata: false });
@@ -266,46 +273,46 @@ export async function createAccessCardPdf(card: AccessCardDetails): Promise<Uint
   // file is already a small Latin subset (template/fonts/README.md).
   const font = await doc.embedFont(fontBytes, { subset: false });
   const supported = new Set(font.getCharacterSet());
-  const page = doc.getPage(accessCard.overlayPageIndex);
+  const page = doc.getPage(design.overlayPageIndex);
 
-  for (const label of accessCard.staticText) {
-    draw(page, font, label.text, label.x, label.baseline, label.size);
+  for (const label of design.staticText) {
+    draw(page, font, color, label.text, label.x, label.baseline, label.size);
   }
 
   // The event's own text, each under its label. No text, no label.
   for (const [text, block] of [
-    [card.venue, accessCard.venue],
-    [card.colourOfTheDay, accessCard.colourOfTheDay],
+    [card.venue, design.venue],
+    [card.colourOfTheDay, design.colourOfTheDay],
   ] as const) {
     const tidy = text ? printable(tidyName(text), supported) : "";
     if (!tidy) continue;
-    draw(page, font, block.label.text, block.label.x, block.label.baseline, block.label.size);
+    draw(page, font, color, block.label.text, block.label.x, block.label.baseline, block.label.size);
     const layout = layoutBlock(shape(tidy, shaping), font, block);
-    layout.lines.forEach((line, i) => drawClusters(page, font, line, block.x, layout.baselines[i], layout.size));
+    layout.lines.forEach((line, i) => drawClusters(page, font, color, line, block.x, layout.baselines[i], layout.size));
   }
 
   // The host's name (under "Guest Type") and the guest's own name.
   for (const [text, field] of [
-    [card.hostName, accessCard.hostName],
-    [card.name, accessCard.guestName],
+    [card.hostName, design.hostName],
+    [card.name, design.guestName],
   ] as const) {
     const layout = layoutName(shape(printable(tidyName(text), supported), shaping), font, field);
     layout.lines.forEach((line, i) => {
-      drawClusters(page, font, line, field.x, layout.baselines[i], layout.size);
+      drawClusters(page, font, color, line, field.x, layout.baselines[i], layout.size);
     });
   }
 
-  const table = accessCard.tableNumber;
-  draw(page, font, `${table.prefix} ${card.tableNumber}`, table.x, table.baseline, table.size);
+  const table = design.tableNumber;
+  draw(page, font, color, `${table.prefix} ${card.tableNumber}`, table.x, table.baseline, table.size);
 
   // The check-in QR code, bottom right. Its picture already has its white quiet zone.
   const qr = await doc.embedPng(await createCheckInQr(card.checkInUrl));
   const box = page.getCropBox();
   page.drawImage(qr, {
-    x: box.x + box.width - accessCard.qr.right - accessCard.qr.size,
-    y: box.y + accessCard.qr.bottom,
-    width: accessCard.qr.size,
-    height: accessCard.qr.size,
+    x: box.x + box.width - design.qr.right - design.qr.size,
+    y: box.y + design.qr.bottom,
+    width: design.qr.size,
+    height: design.qr.size,
   });
 
   return doc.save();
@@ -333,7 +340,7 @@ async function checkInUrlOf(guest: Guest): Promise<string> {
 }
 
 /** What the card says about the event itself. */
-type EventCardText = { venue: string | null; colourOfTheDay: string | null };
+type EventCardText = { venue: string | null; colourOfTheDay: string | null; designKey: string | null };
 
 /** The event's text for its cards. Throws if the event can't be found. */
 async function eventTextOf(eventId: string): Promise<EventCardText> {
@@ -348,13 +355,14 @@ async function eventTextOf(eventId: string): Promise<EventCardText> {
  * `eventText` when making many cards for one event, to read it once.
  */
 export async function createGuestAccessCard(guest: Guest, eventText?: EventCardText): Promise<Uint8Array> {
-  const { venue, colourOfTheDay } = eventText ?? (await eventTextOf(guest.eventId));
+  const { venue, colourOfTheDay, designKey } = eventText ?? (await eventTextOf(guest.eventId));
   return createAccessCardPdf({
     ...guest,
     hostName: await hostNameOf(guest),
     checkInUrl: await checkInUrlOf(guest),
     venue,
     colourOfTheDay,
+    designKey,
   });
 }
 
@@ -493,6 +501,7 @@ export async function sendAccessCard(
     checkInUrl: url,
     venue: event.venue,
     colourOfTheDay: event.colourOfTheDay,
+    designKey: event.designKey,
   });
   const qr = await createCheckInQr(url);
   const { subject, text, html } = cardEmail(guest, hostName, eventName);

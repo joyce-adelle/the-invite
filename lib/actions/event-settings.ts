@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 
-import { updateEventDetails } from "@/lib/data/events";
+import { isDesignKey } from "@/config/designs";
+import { updateEventDesign, updateEventDetails } from "@/lib/data/events";
 import { EVENT_ROLE } from "@/lib/roles";
 import { routes } from "@/lib/routes";
 import { requireEventWrite } from "@/lib/session";
@@ -11,9 +12,9 @@ import { eventDetailsSchema } from "@/lib/validation/event";
 // An event's own details (/manage/<address>/settings), for its owners. Server
 // actions are public POST endpoints, so this checks for a signed-in, active
 // owner of the event, and that the event can be changed, before it reads
-// anything the browser sent. Only the four details in `eventDetailsSchema` are
-// ever saved: the address, status, email switch and tables are not an owner's
-// to change here.
+// anything the browser sent. Only the four details in `eventDetailsSchema` (and,
+// in its own action, the card design) are ever saved: the address, status,
+// email switch and tables are not an owner's to change here.
 
 export type EventDetailsField = "name" | "timeZone" | "venue" | "colourOfTheDay";
 
@@ -50,4 +51,26 @@ export async function updateEventDetailsAction(slug: string, input: unknown): Pr
   revalidatePath(routes.manage(event.slug), "layout");
   revalidatePath(routes.event(event.slug), "layout");
   return { ok: true, message: "Your event's details were saved." };
+}
+
+export type EventDesignResult = { ok: true; message: string } | { ok: false; message: string };
+
+/** Chooses which card design the event prints on. Only cards made from now on use it. */
+export async function updateEventDesignAction(slug: string, designKey: unknown): Promise<EventDesignResult> {
+  const checked = await requireEventWrite(typeof slug === "string" ? slug : "", EVENT_ROLE.OWNER);
+  if ("refused" in checked) return { ok: false, message: checked.refused };
+  const { event } = checked.access;
+
+  if (!isDesignKey(designKey)) return { ok: false, message: "Please choose one of the designs shown." };
+
+  try {
+    const saved = await updateEventDesign(event.id, designKey);
+    if (!saved) return { ok: false, message: "That event could not be found." };
+  } catch (error) {
+    console.error("Saving an event's design failed", error instanceof Error ? error.name : "unknown error");
+    return { ok: false, message: GENERIC_ERROR };
+  }
+
+  revalidatePath(routes.manage(event.slug), "layout");
+  return { ok: true, message: "Your card design was saved. Cards made from now on use it." };
 }

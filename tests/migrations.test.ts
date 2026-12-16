@@ -163,6 +163,13 @@ describe("migrating to many events", { skip: !isLocal && "DATABASE_URL is not a 
       await assert.rejects(db.query(`UPDATE events SET venue = '' WHERE id = $1`, [FIRST_EVENT]), /events_venue_length/);
     });
 
+    it("puts every event on the one design that existed, and checks the shape of a design key", async () => {
+      const { rows } = await db.query(`SELECT design_key FROM events WHERE id = $1`, [FIRST_EVENT]);
+      assert.deepEqual(rows, [{ design_key: "classic-floral" }]);
+      await assert.rejects(db.query(`UPDATE events SET design_key = 'Not A Key' WHERE id = $1`, [FIRST_EVENT]), /events_design_key_format/);
+      await assert.rejects(db.query(`UPDATE events SET design_key = NULL WHERE id = $1`, [FIRST_EVENT]), /not-null|null value/);
+    });
+
     it("names the event role MANAGER and the guest flag created_by_manager, keeping every value", async () => {
       const { rows: roles } = await db.query(`SELECT unnest(enum_range(NULL::"EventRole"))::text AS role`);
       assert.deepEqual(roles.map((r) => r.role), ["OWNER", "MANAGER", "CHECK_IN"], "no ADMIN event role is left");

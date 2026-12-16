@@ -1,0 +1,67 @@
+// What a card design is made of (see docs/plans/stage-4-designs-library.md).
+// Positions are in points from the top-left corner of the visible card
+// (242.88 × 153 pt for the designs so far); `baseline` is where the text sits,
+// not its top.
+
+/** A line of fixed text, set in the card font and colour. */
+export type CardLabel = {
+  text: string;
+  x: number;
+  baseline: number;
+  /** Font size in points. */
+  size: number;
+};
+
+/**
+ * A name set in its own area. A name that is too wide shrinks to fit one line,
+ * down to `minSize`. Below that it goes on two lines of that size, and only if
+ * it still doesn't fit is the end of the second line shortened with "…".
+ */
+export type NameField = {
+  x: number;
+  baseline: number;
+  size: number;
+  /** Names stay inside this width, clear of the flowers on the right. */
+  maxWidth: number;
+  minSize: number;
+  /** Where the two lines go, when the name needs both. */
+  twoLines: { baseline: number; lineHeight: number };
+};
+
+/**
+ * An event's own text, set in a block under its label. It stays inside
+ * `maxWidth` (clear of the QR code): one line at full size if it fits, then as
+ * many lines as there are `baselines` at full size, then smaller down to
+ * `minSize`, and only then is the end cut short with "…". When the event has no
+ * text for it, the label is left off too.
+ */
+export type TextBlock = {
+  label: CardLabel;
+  x: number;
+  size: number;
+  minSize: number;
+  maxWidth: number;
+  /** One per line the block may use, top to bottom. */
+  baselines: number[];
+};
+
+/** The guest's, host's and event's text, the QR code and the fixed labels, placed on a two-page template. */
+export type CardDesign = {
+  /** The template PDF: two pages, and `overlayPageIndex` is the page the card's text is printed on. */
+  templatePath: string;
+  overlayPageIndex: number;
+  /** A TrueType file. It must hold every letter the card prints (Yorùbá included). */
+  fontPath: string;
+  /** The text colour, as "#rrggbb". */
+  color: string;
+  guestName: NameField;
+  hostName: NameField;
+  /** The check-in QR code: `size` is the whole square, quiet zone included; `right` and `bottom` are its distance from those edges. */
+  qr: { size: number; right: number; bottom: number };
+  /** Printed as "TABLE 7". */
+  tableNumber: { x: number; baseline: number; size: number; prefix: string };
+  venue: TextBlock;
+  colourOfTheDay: TextBlock;
+  /** Fixed texts, the same on every card of the design. */
+  staticText: CardLabel[];
+};

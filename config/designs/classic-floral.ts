@@ -1,7 +1,6 @@
-// The access card's design. An event's own details (name, time zone, venue,
-// colour of the day, whether cards are emailed) are on the event itself, in the
-// database (prisma/schema.prisma, lib/data/events.ts). This is still ONE design
-// for every event: it becomes a library of designs in a later stage.
+// Design: "Classic floral", the card event #1 always had (design #1 of the
+// library, config/designs.ts). An event's own details (name, time zone, venue,
+// colour of the day) are on the event, in the database.
 
 // --- Access card ---
 //
@@ -16,51 +15,15 @@
 // label is the same all the way down. The example is a reference only and isn't
 // used at runtime.
 
-/** A line of fixed text, set in the card font and colour. */
-type CardLabel = {
-  text: string;
-  x: number;
-  baseline: number;
-  /** Font size in points. */
-  size: number;
-};
+// Careful: "Plain" (plain.ts) takes this layout as its own and changes only the
+// template and colour, so a change to a position, size or font here changes Plain
+// too. This is also event #1's real card: its output must not change.
 
-/**
- * A name set in its own area. A name that is too wide shrinks to fit one line,
- * down to `minSize`. Below that it goes on two lines of that size, and only if
- * it still doesn't fit is the end of the second line shortened with "…".
- */
-type NameField = {
-  x: number;
-  baseline: number;
-  size: number;
-  /** Names stay inside this width, clear of the flowers on the right. */
-  maxWidth: number;
-  minSize: number;
-  /** Where the two lines go, when the name needs both. */
-  twoLines: { baseline: number; lineHeight: number };
-};
+import type { CardDesign } from "./types";
 
-/**
- * An event's own text, set in a block under its label. It stays inside
- * `maxWidth` (clear of the QR code): one line at full size if it fits, then as
- * many lines as there are `baselines` at full size, then smaller down to
- * `minSize`, and only then is the end cut short with "…". When the event has no
- * text for it, the label is left off too.
- */
-type TextBlock = {
-  label: CardLabel;
-  x: number;
-  size: number;
-  minSize: number;
-  maxWidth: number;
-  /** One per line the block may use, top to bottom. */
-  baselines: number[];
-};
-
-export const accessCard = {
+export const classicFloral: CardDesign = {
   /** The single production template: two pages, page 2 is the overlay target. */
-  templatePath: "template/access-card-template.pdf",
+  templatePath: "template/designs/classic-floral/template.pdf",
   overlayPageIndex: 1,
   /**
    * The card font is Noto Sans Bold.
@@ -84,7 +47,7 @@ export const accessCard = {
     maxWidth: 120,
     minSize: 6.6,
     twoLines: { baseline: 27.2, lineHeight: 7.6 },
-  } satisfies NameField,
+  },
 
   /** The host's name, under the "Guest Type" label (the example shows "ADELUSI FAMILY"). */
   hostName: {
@@ -94,7 +57,7 @@ export const accessCard = {
     maxWidth: 120,
     minSize: 6.6,
     twoLines: { baseline: 50.45, lineHeight: 7.6 },
-  } satisfies NameField,
+  },
 
   /**
    * The check-in QR code, in the bottom-right corner of page 2. `size` is the
@@ -119,7 +82,7 @@ export const accessCard = {
     minSize: 6.4,
     maxWidth: 156,
     baselines: [100.73, 111.37],
-  } satisfies TextBlock,
+  },
 
   /** One line, from the event's `colourOfTheDay`. */
   colourOfTheDay: {
@@ -129,7 +92,7 @@ export const accessCard = {
     minSize: 5.8,
     maxWidth: 156,
     baselines: [136.0],
-  } satisfies TextBlock,
+  },
 
   /** Fixed texts, the same on every event's card */
   staticText: [
@@ -137,5 +100,5 @@ export const accessCard = {
     { text: "Guest Type", x: 16.05, baseline: 42.57, size: 4.47 },
     { text: "Table No.", x: 16.79, baseline: 65.82, size: 4.96 },
     { text: "THIS CARD ADMITS ONE", x: 86.93, baseline: 146.08, size: 4.99 },
-  ] satisfies CardLabel[],
-} as const;
+  ],
+};

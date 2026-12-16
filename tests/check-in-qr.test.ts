@@ -16,7 +16,7 @@ import {
 } from "pdf-lib";
 import { PNG } from "pngjs";
 
-import { accessCard } from "@/config/event";
+import { classicFloral as accessCard } from "@/config/designs/classic-floral";
 import { createAccessCardPdf, sendAccessCard } from "@/lib/access-card";
 import {
   checkInPath,
